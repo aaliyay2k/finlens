@@ -205,7 +205,14 @@
     state.report = report;
     const c = report.company;
     document.getElementById("app-company").textContent = c.name;
-    document.getElementById("app-meta").textContent = `${c.ticker} · ${c.industry} · ${c.periods[0]}–${c.periods.at(-1)} · figures in ₹ Cr · ${c.source}`;
+    const meta = [
+      c.ticker && c.ticker !== "N/A" ? c.ticker : null,
+      INDUSTRIES[c.industry] ? INDUSTRIES[c.industry].label : c.industry,
+      fmt.span(c.periods),
+      "figures in ₹ Cr",
+      c.source
+    ].filter(Boolean);
+    document.getElementById("app-meta").textContent = meta.join(" · ");
     document.getElementById("score-value").textContent = report.score.total;
     document.getElementById("score-tone").textContent = report.score.tone;
     document.getElementById("briefing-eyebrow").textContent = state.mode === "analyst" ? "Analyst briefing" : "Briefing";
@@ -245,19 +252,37 @@
     setTimeout(tick, 180);
   }
 
+  function uploadError(message) {
+    const box = document.getElementById("upload-error");
+    box.textContent = message;
+    box.hidden = false;
+    show("landing");
+  }
+
+  function clearUploadError() {
+    const box = document.getElementById("upload-error");
+    box.hidden = true;
+    box.textContent = "";
+  }
+
   async function handleFile(file) {
     const name = file.name.toLowerCase();
+    clearUploadError();
     try {
       if (name.endsWith(".pdf")) {
-        runExtract(DEMOS.aurelia, "Demo extraction from PDF (sample company mapped)");
+        show("extract");
+        els.extractTitle.textContent = `Reading ${file.name}`;
+        els.steps.querySelectorAll("li").forEach((li) => li.classList.remove("is-on", "is-done"));
+        els.steps.querySelector("li").classList.add("is-on");
+        const company = await parsePdfFile(file);
+        runExtract(company, `Reading ${file.name}`);
         return;
       }
       const text = await file.text();
       const company = name.endsWith(".json") ? parseJsonFile(text) : parseCsv(text);
       runExtract(company, `Reading ${file.name}`);
     } catch (err) {
-      alert(err.message || "Could not read that file. Use the CSV template or a demo company.");
-      show("landing");
+      uploadError(err.message || "Could not read that file. Use the CSV template, or open a prepared company below.");
     }
   }
 

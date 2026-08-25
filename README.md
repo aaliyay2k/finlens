@@ -42,13 +42,28 @@ Because it's a static site, any static host works.
 
 ## Loading your own statements
 
-Drop a CSV or JSON file on the landing page. `sample.csv` is the template — download it from the app with "Download CSV template".
+Drop a CSV, JSON or PDF file on the landing page. `sample.csv` is the template — download it from the app with "Download CSV template".
 
 CSV columns (only `Period` and `Revenue` are required; anything missing is estimated):
 
 `Company, Ticker, Industry, Period, Revenue, COGS, OperatingProfit, NetProfit, Interest, Cash, Receivables, Inventory, CurrentAssets, TotalAssets, CurrentLiabilities, TotalDebt, Equity, OperatingCF, InvestingCF, FinancingCF, Capex`
 
-One row per reporting period, oldest first. Figures in ₹ crore. PDFs are accepted as a demo extraction only.
+One row per reporting period, oldest first. Figures in ₹ crore.
+
+### PDF statements
+
+PDFs are read for real. `js/pdf.js` pulls the positioned text out of the file with pdf.js, rebuilds the table rows, then:
+
+- finds the column headers (`FY24`, `2023-24`, `Mar-24`, `Q3FY25`) and reverses them when the latest year is printed first;
+- reads each figure from under its own column, so a `Note` reference column doesn't shift the row;
+- handles `(1,240)` negatives, `₹` symbols and dashes for nil;
+- rescales `Rs. in lakhs`, `in millions` or `in thousands` to ₹ crore;
+- derives what it can — COGS from gross profit, PAT from profit before tax less tax, EBIT from PBT plus finance costs;
+- names the company from the title page and picks the closest peer group from the document text.
+
+The header line under the company name says how many statement lines were read and how many had to be estimated, so you always know how much of the report is measured rather than inferred.
+
+Scanned PDFs contain images, not text, so nothing can be extracted from them — FinLens says so plainly instead of showing figures that aren't yours. Same for a PDF with no statement table. Use the CSV template in those cases.
 
 ## Layout
 
@@ -58,6 +73,7 @@ One row per reporting period, oldest first. Figures in ₹ crore. PDFs are accep
 | `css/styles.css` | Theme and layout |
 | `js/data.js` | Industry benchmarks and the two demo companies |
 | `js/engine.js` | Ratios, alert rules, scoring, peer maths, statement tables, file parsing |
+| `js/pdf.js` | PDF text extraction and statement table parsing |
 | `js/learn.js` | Term knowledge base and statement walkthroughs |
 | `js/chat.js` | Chatbot: intent matching, answers, term explainer, selection pill |
 | `js/app.js` | Rendering, charts, modes, uploads |

@@ -24,6 +24,12 @@ const fmt = {
     if (n == null || !isFinite(n)) return "—";
     return n.toFixed(2) + "x";
   },
+  span(periods) {
+    const from = periods[0];
+    const to = periods[periods.length - 1];
+    if (from === to) return from;
+    return /[-–/]/.test(from) ? `${from} to ${to}` : `${from}–${to}`;
+  },
   num(n, d = 1) {
     if (n == null || !isFinite(n)) return "—";
     return n.toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -231,7 +237,7 @@ function healthCards(company, r, mode) {
       deltaKind: "pct",
       series: i.revenue,
       investor: `Sales rose from ${fmt.cr(i.revenue[0])} to ${fmt.cr(last(i.revenue))} over ${y} years — about ${fmt.pct(revCagr)} a year.`,
-      analyst: `Revenue CAGR ${periods[0]}–${last(periods)}: ${fmt.pct(revCagr, 1)}. Latest YoY ${fmt.pct(yoy(i.revenue), 1)}.`
+      analyst: `Revenue CAGR ${fmt.span(periods)}: ${fmt.pct(revCagr, 1)}. Latest YoY ${fmt.pct(yoy(i.revenue), 1)}.`
     },
     {
       title: "Profit growth",
@@ -413,10 +419,11 @@ function briefing(company, score, r, flags, mode) {
     : score.tone === "Fair"
       ? "The company is getting larger. The quality of that growth is the open question."
       : "The statements show strain: growth is not clearly paying its way in cash or profit.";
-  const headlineAnalyst = `${company.ticker} health ${score.total}/100 (${score.tone}). Revenue CAGR ${fmt.pct(revCagr, 1)}, PAT CAGR ${fmt.pct(patCagr, 1)}, ${high} high-severity screen${high === 1 ? "" : "s"}.`;
+  const label = company.ticker && company.ticker !== "N/A" ? company.ticker : company.name;
+  const headlineAnalyst = `${label} health ${score.total}/100 (${score.tone}). Revenue CAGR ${fmt.pct(revCagr, 1)}, PAT CAGR ${fmt.pct(patCagr, 1)}, ${high} high-severity screen${high === 1 ? "" : "s"}.`;
 
   const bodyInvestor = `Over the last ${y} years, sales grew about ${fmt.pct(revCagr)} a year, to ${fmt.cr(last(company.income.revenue))}. Net profit grew closer to ${fmt.pct(patCagr)} a year. Liquidity is now ${fmt.x(last(r).currentRatio)} current assets per rupee of short-term dues, versus ${fmt.x(r[0].currentRatio)} at the start. ${high ? high + " alert" + (high === 1 ? "" : "s") + " deserve a closer look before you treat the growth as unqualified good news." : "Nothing in the usual mismatch checks stood out as a high alert."}`;
-  const bodyAnalyst = `Latest PAT margin ${fmt.pct(last(r).netMargin, 1)}, OCF margin ${fmt.pct(last(r).ocfMargin, 1)}, D/E ${fmt.x(last(r).de)}, ROE ${fmt.pct(last(r).roe, 1)}. Working capital ${fmt.cr(last(r).wc)}. Score drivers: ${score.parts.map((p) => p.key + " " + p.score).join(" · ")}.`;
+  const bodyAnalyst = `Latest PAT margin ${fmt.share(last(r).netMargin, 1)}, OCF margin ${fmt.share(last(r).ocfMargin, 1)}, D/E ${fmt.x(last(r).de)}, ROE ${fmt.share(last(r).roe, 1)}. Working capital ${fmt.cr(last(r).wc)}. Score drivers: ${score.parts.map((p) => p.key + " " + p.score).join(" · ")}.`;
 
   return {
     headline: mode === "analyst" ? headlineAnalyst : headlineInvestor,

@@ -146,6 +146,23 @@ h1 {
 .upload-drop p { color: var(--muted); margin: 0 0 18px; }
 .upload-icon { color: var(--accent-deep); }
 
+.upload-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--flag-soft);
+  border: 1px solid #f6c9d5;
+  color: var(--flag);
+  font-size: 14px;
+  line-height: 1.55;
+  font-weight: 500;
+}
+.upload-error::before {
+  content: "Couldn’t read that file. ";
+  font-weight: 800;
+}
+
 .btn {
   border: 0;
   cursor: pointer;

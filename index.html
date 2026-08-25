@@ -41,10 +41,11 @@
             </svg>
           </div>
           <h2>Drop statements here</h2>
-          <p>CSV or JSON works immediately. PDF is accepted as a demo extraction.</p>
+          <p>CSV and JSON work immediately. PDF is read directly, as long as the statements are text rather than a scan.</p>
           <button type="button" class="btn btn-primary" id="btn-browse">Choose file</button>
           <a class="link-quiet" id="link-template" href="sample.csv" download>Download CSV template</a>
         </div>
+        <p class="upload-error" id="upload-error" hidden></p>
 
         <div class="demo-col">
           <p class="demo-label">Or open a prepared company</p>
@@ -248,6 +249,7 @@
   <script src="js/data.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/learn.js"></script>
+  <script src="js/pdf.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/app.js"></script>
 </body>
