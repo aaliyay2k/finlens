@@ -89,9 +89,9 @@ const FinLensChat = (() => {
       setChips(DEFAULT_CHIPS);
     } else {
       pushBot(`<p class="chat-lead">I'm FinLens. I explain financial statements in plain English.</p>
-        <p>Open a company first and I can answer from its actual numbers. Even now, I can teach you any concept — try “what is shareholders' equity”.</p>`);
+        <p>Upload a company's PDF, CSV or JSON first and I can answer from its actual numbers. Even now, I can teach you any concept — try “what is shareholders' equity”.</p>`);
       setChips([
-        { label: "Open a demo company", ask: "open a demo company" },
+        { label: "How do I upload?", ask: "how do I upload" },
         { label: "What is shareholders' equity?", ask: "what is shareholders equity" },
         { label: "What is operating cash flow?", ask: "what is operating cash flow" }
       ]);
@@ -109,7 +109,7 @@ const FinLensChat = (() => {
     const r = report();
     let html = `<p class="chat-term">${esc(entry.term)}<span class="chat-where">${esc(entry.where)}</span></p>`;
     if (opts.lead) html += `<p class="chat-hint">${esc(opts.lead)}</p>`;
-    html += `<p class="chat-lead">${esc(entry.plain)}</p>`;
+    html += `<p class="chat-lead">${esc(fmt.localize(entry.plain))}</p>`;
     if (r && entry.value) {
       try {
         html += `<p class="chat-num"><b>In ${esc(shortName(r))}:</b> ${entry.value(r)}</p>`;
@@ -117,10 +117,10 @@ const FinLensChat = (() => {
         /* a company may lack the lines this term needs */
       }
     }
-    html += factRow("Formula", esc(entry.formula));
-    html += factRow("Think of it like", esc(entry.analogy));
-    html += factRow("Watch out for", esc(entry.watch));
-    if (entry.exam) html += factRow("Exam note", esc(entry.exam));
+    html += factRow("Formula", esc(fmt.localize(entry.formula)));
+    html += factRow("Think of it like", esc(fmt.localize(entry.analogy)));
+    html += factRow("Watch out for", esc(fmt.localize(entry.watch)));
+    if (entry.exam) html += factRow("Exam note", esc(fmt.localize(entry.exam)));
     return html;
   }
 
@@ -147,8 +147,8 @@ const FinLensChat = (() => {
     const r = report();
     if (!r) {
       return {
-        html: `<p class="chat-lead">Open a company first and I'll walk you through its statement line by line, with its real numbers.</p>`,
-        chips: [{ label: "Open a demo company", ask: "open a demo company" }]
+        html: `<p class="chat-lead">Upload a company's statements first and I'll walk you through them line by line, with its real numbers.</p>`,
+        chips: [{ label: "How do I upload?", ask: "how do I upload" }]
       };
     }
     const guide = guidedReading(r)[which];
@@ -196,12 +196,17 @@ const FinLensChat = (() => {
       })
     },
     {
-      id: "demo",
-      test: (q) => /\b(open|load|show)\b.*\b(demo|company|example|sample)\b/.test(q),
-      answer: () => {
-        if (window.FinLens) window.FinLens.openDemo("aurelia");
-        return { html: `<p class="chat-lead">Opening Aurelia Industries — a deliberately mixed case: sales rising, cash lagging. Give me a moment while the statements are read, then ask away.</p>`, chips: DEFAULT_CHIPS };
-      }
+      id: "upload",
+      test: (q) => /\b(upload|how do i (start|begin|use)|drop (a |the )?file|csv template|what file)\b/.test(q) || /\b(open|load|show)\b.*\b(demo|company|example|sample)\b/.test(q),
+      answer: () => ({
+        html: `<p class="chat-lead">Drop a PDF, CSV or JSON of the company's statements on the landing page.</p>
+          <p>PDF works when the tables are real text — not a photograph of a page. If the layout is too unusual, download the CSV template, fill in the periods, and upload that instead.</p>
+          <p class="chat-hint">Once the report is open, ask me about cash, debt, margins or any line you don't understand.</p>`,
+        chips: [
+          { label: "What is shareholders' equity?", ask: "what is shareholders equity" },
+          { label: "What is operating cash flow?", ask: "what is operating cash flow" }
+        ]
+      })
     },
     {
       id: "glossary",
@@ -273,11 +278,11 @@ const FinLensChat = (() => {
         const c = r.company, rt = last(r.ratios);
         const ocf = last(c.cashflow.operating), pat = last(c.income.netProfit);
         return {
-          html: `<p class="chat-lead">Operating cash flow is <b>${fmt.cr(ocf)}</b> against net profit of <b>${fmt.cr(pat)}</b> — a conversion of ${(ocf / pat).toFixed(2)}x.</p>
+          html: `<p class="chat-lead">Operating cash flow is <b>${fmt.amt(ocf)}</b> against net profit of <b>${fmt.amt(pat)}</b> — a conversion of ${(ocf / pat).toFixed(2)}x.</p>
             <p>${ocf < pat ? "Profit is running ahead of the cash the business actually collected. The difference is usually stuck in receivables or inventory." : "Cash is keeping pace with reported profit, which is the healthier pairing."}</p>
-            ${factRow("The path", c.cashflow.operating.map((v, i) => `${esc(c.periods[i])} ${fmt.cr(v)}`).join(" → "))}
-            ${factRow("Free cash flow", `${fmt.cr(rt.fcf)} after capex of ${fmt.cr(last(c.cashflow.capex))}`)}
-            ${factRow("Cash on hand", `${fmt.cr(last(c.balance.cash))}, from ${fmt.cr(c.balance.cash[0])}`)}`,
+            ${factRow("The path", c.cashflow.operating.map((v, i) => `${esc(c.periods[i])} ${fmt.amt(v)}`).join(" → "))}
+            ${factRow("Free cash flow", `${fmt.amt(rt.fcf)} after capex of ${fmt.amt(last(c.cashflow.capex))}`)}
+            ${factRow("Cash on hand", `${fmt.amt(last(c.balance.cash))}, from ${fmt.amt(c.balance.cash[0])}`)}`,
           chips: [{ label: "What is operating cash flow?", ask: "explain operating cash flow" }, { label: "Why does it differ from profit?", ask: "why is profit different from cash" }, { label: "Show the alerts", ask: "what should worry me" }]
         };
       }
@@ -291,7 +296,7 @@ const FinLensChat = (() => {
         return {
           html: `<p class="chat-lead">Because profit is recorded when a sale is <i>made</i>, and cash arrives when the customer actually <i>pays</i>.</p>
             <p>A credit sale becomes revenue and profit immediately, but sits on the balance sheet as a receivable until the money comes in. Stock works the same way: buying inventory drains cash without touching profit until it sells.</p>
-            ${factRow("Here", `Net profit ${fmt.cr(pat)} vs operating cash ${fmt.cr(ocf)} — a gap of ${fmt.cr(pat - ocf)}. Receivables are ${fmt.cr(last(c.balance.receivables))} and inventory ${fmt.cr(last(c.balance.inventory))}.`)}
+            ${factRow("Here", `Net profit ${fmt.amt(pat)} vs operating cash ${fmt.amt(ocf)} — a gap of ${fmt.amt(pat - ocf)}. Receivables are ${fmt.amt(last(c.balance.receivables))} and inventory ${fmt.amt(last(c.balance.inventory))}.`)}
             ${factRow("Rule of thumb", "Over several years, cash should roughly track profit. A persistent gap is an earnings-quality question.")}`,
           chips: [{ label: "Explain receivables", ask: "explain receivables" }, { label: "Explain working capital", ask: "explain working capital" }, { label: "Show the alerts", ask: "what should worry me" }]
         };
@@ -303,9 +308,9 @@ const FinLensChat = (() => {
       answer: (r) => {
         const c = r.company, rt = last(r.ratios), r0 = r.ratios[0];
         return {
-          html: `<p class="chat-lead">Total debt is <b>${fmt.cr(last(c.balance.totalDebt))}</b>, up from ${fmt.cr(c.balance.totalDebt[0])}. That's ${fmt.x(rt.de)} the size of shareholders' equity, against an industry average of ${fmt.x(r.industry.de)}.</p>
-            ${factRow("Affordability", `Operating profit covers the interest bill ${fmt.x(rt.interestCover)} over, versus ${fmt.x(r0.interestCover)} at the start. Interest costs ${fmt.cr(last(c.income.interest))} a year.`)}
-            ${factRow("Net of cash", fmt.cr(last(c.balance.totalDebt) - last(c.balance.cash)))}
+          html: `<p class="chat-lead">Total debt is <b>${fmt.amt(last(c.balance.totalDebt))}</b>, up from ${fmt.amt(c.balance.totalDebt[0])}. That's ${fmt.x(rt.de)} the size of shareholders' equity, against an industry average of ${fmt.x(r.industry.de)}.</p>
+            ${factRow("Affordability", `Operating profit covers the interest bill ${fmt.x(rt.interestCover)} over, versus ${fmt.x(r0.interestCover)} at the start. Interest costs ${fmt.amt(last(c.income.interest))} a year.`)}
+            ${factRow("Net of cash", fmt.amt(last(c.balance.totalDebt) - last(c.balance.cash)))}
             <p>Size and affordability are separate questions: ${rt.interestCover < 3 ? "coverage here is on the thinner side, so a weak year would bite." : "coverage still looks comfortable."}</p>`,
           chips: [{ label: "Explain debt-to-equity", ask: "explain debt to equity" }, { label: "Explain interest coverage", ask: "explain interest coverage" }, { label: "Is that worse than peers?", ask: "how does it compare to peers" }]
         };
@@ -317,9 +322,9 @@ const FinLensChat = (() => {
       answer: (r) => {
         const rt = last(r.ratios), r0 = r.ratios[0], c = r.company;
         return {
-          html: `<p class="chat-lead">The current ratio is <b>${fmt.x(rt.currentRatio)}</b> — ₹${rt.currentRatio.toFixed(2)} of short-term assets for every ₹1 due within a year. It was ₹${r0.currentRatio.toFixed(2)}.</p>
+          html: `<p class="chat-lead">The current ratio is <b>${fmt.x(rt.currentRatio)}</b> — ${fmt.sym()}${rt.currentRatio.toFixed(2)} of short-term assets for every ${fmt.sym()}1 due within a year. It was ${fmt.sym()}${r0.currentRatio.toFixed(2)}.</p>
             ${factRow("Stricter test", `The quick ratio, which ignores inventory, is ${fmt.x(rt.quickRatio)}.`)}
-            ${factRow("The two sides", `Current assets ${fmt.cr(last(c.balance.currentAssets))} against current liabilities ${fmt.cr(last(c.balance.currentLiabilities))}.`)}
+            ${factRow("The two sides", `Current assets ${fmt.amt(last(c.balance.currentAssets))} against current liabilities ${fmt.amt(last(c.balance.currentLiabilities))}.`)}
             <p>${rt.currentRatio < 1.3 ? "Under about 1.3 the cushion is thin — it doesn't mean bills go unpaid, but there's less room for a surprise." : "That's a reasonable cushion for most industries."}</p>`,
           chips: [{ label: "Explain the current ratio", ask: "explain current ratio" }, { label: "Explain working capital", ask: "explain working capital" }, { label: "How is the cash?", ask: "how is the cash flow" }]
         };
@@ -331,9 +336,9 @@ const FinLensChat = (() => {
       answer: (r) => {
         const rt = last(r.ratios), r0 = r.ratios[0], c = r.company;
         return {
-          html: `<p class="chat-lead">Of every ₹100 of sales, <b>₹${(rt.netMargin * 100).toFixed(1)}</b> survives as profit. It was ₹${(r0.netMargin * 100).toFixed(1)} at the start of the window.</p>
+          html: `<p class="chat-lead">Of every ${fmt.sym()}100 of sales, <b>${fmt.sym()}${(rt.netMargin * 100).toFixed(1)}</b> survives as profit. It was ${fmt.sym()}${(r0.netMargin * 100).toFixed(1)} at the start of the window.</p>
             ${factRow("Down the statement", `Gross ${fmt.share(rt.grossMargin)} → operating ${fmt.share(rt.opMargin)} → net ${fmt.share(rt.netMargin)}.`)}
-            ${factRow("In rupees", `Revenue ${fmt.cr(last(c.income.revenue))}, operating profit ${fmt.cr(last(c.income.operatingProfit))}, net profit ${fmt.cr(last(c.income.netProfit))}.`)}
+            ${factRow("In rupees", `Revenue ${fmt.amt(last(c.income.revenue))}, operating profit ${fmt.amt(last(c.income.operatingProfit))}, net profit ${fmt.amt(last(c.income.netProfit))}.`)}
             ${factRow("Versus industry", `Net margin ${fmt.share(rt.netMargin)} against ${fmt.share(r.industry.netMargin)} for ${esc(r.industry.label)}.`)}`,
           chips: [{ label: "Explain net margin", ask: "explain net margin" }, { label: "Why is profit lagging sales?", ask: "why is profit growing slower than revenue" }, { label: "Versus peers?", ask: "how does it compare to peers" }]
         };
@@ -351,7 +356,7 @@ const FinLensChat = (() => {
           html: `<p class="chat-lead">Revenue compounded at ${fmt.pct(rev, 1)} a year while profit managed ${fmt.pct(pat, 1)}. The leak is in the lines between them.</p>
             ${factRow("Gross margin", `${fmt.share(r0.grossMargin)} → ${fmt.share(rt.grossMargin)} — ${rt.grossMargin < r0.grossMargin ? "inputs cost more, or prices were discounted to win the sales" : "holding up, so the squeeze is lower down"}.`)}
             ${factRow("Operating margin", `${fmt.share(r0.opMargin)} → ${fmt.share(rt.opMargin)} — overheads ${rt.opMargin < r0.opMargin ? "grew faster than sales" : "stayed in check"}.`)}
-            ${factRow("Interest", `${fmt.cr(c.income.interest[0])} → ${fmt.cr(last(c.income.interest))}, with cover down to ${fmt.x(rt.interestCover)}. Borrowing to grow moves profit before it moves sales.`)}`,
+            ${factRow("Interest", `${fmt.amt(c.income.interest[0])} → ${fmt.amt(last(c.income.interest))}, with cover down to ${fmt.x(rt.interestCover)}. Borrowing to grow moves profit before it moves sales.`)}`,
           chips: [{ label: "Explain operating margin", ask: "explain operating margin" }, { label: "How much debt is there?", ask: "how much debt" }, { label: "Show the alerts", ask: "what should worry me" }]
         };
       }
@@ -364,8 +369,8 @@ const FinLensChat = (() => {
         const rev = cagr(c.income.revenue[0], last(c.income.revenue), y);
         const pat = cagr(c.income.netProfit[0], last(c.income.netProfit), y);
         return {
-          html: `<p class="chat-lead">Revenue went from ${fmt.cr(c.income.revenue[0])} to <b>${fmt.cr(last(c.income.revenue))}</b> over ${y} years — about ${fmt.pct(rev, 1)} a year.</p>
-            ${factRow("Year by year", c.income.revenue.map((v, i) => `${esc(c.periods[i])} ${fmt.cr(v)}`).join(" → "))}
+          html: `<p class="chat-lead">Revenue went from ${fmt.amt(c.income.revenue[0])} to <b>${fmt.amt(last(c.income.revenue))}</b> over ${y} years — about ${fmt.pct(rev, 1)} a year.</p>
+            ${factRow("Year by year", c.income.revenue.map((v, i) => `${esc(c.periods[i])} ${fmt.amt(v)}`).join(" → "))}
             ${factRow("Profit alongside", `Net profit compounded at ${fmt.pct(pat, 1)} a year. ${pat < rev ? "Slower than sales — the company grew bigger faster than it grew more profitable." : "Ahead of sales, which means margins improved as it scaled."}`)}
             ${factRow("Versus industry", `${fmt.share(rev)} against ${fmt.share(r.industry.revenueGrowth)} for ${esc(r.industry.label)}.`)}`,
           chips: [{ label: "Why is profit lagging?", ask: "why is profit growing slower than revenue" }, { label: "Did cash follow?", ask: "how is the cash flow" }, { label: "Explain CAGR", ask: "explain cagr" }]
@@ -413,10 +418,10 @@ const FinLensChat = (() => {
         const recDays0 = Math.round((c.balance.receivables[0] / c.income.revenue[0]) * 365);
         const invDays = Math.round((last(c.balance.inventory) / last(c.income.cogs)) * 365);
         return {
-          html: `<p class="chat-lead">Working capital is <b>${fmt.cr(rt.wc)}</b>, from ${fmt.cr(r0.wc)}. This is cash locked into simply running the business.</p>
-            ${factRow("Receivables", `${fmt.cr(last(c.balance.receivables))} — roughly ${recDays} days of sales, versus ${recDays0} days earlier. ${recDays > recDays0 + 5 ? "Customers are taking noticeably longer to pay." : "Collection discipline looks steady."}`)}
-            ${factRow("Inventory", `${fmt.cr(last(c.balance.inventory))} — about ${invDays} days of cost of sales.`)}
-            ${factRow("Owed soon", `Current liabilities ${fmt.cr(last(c.balance.currentLiabilities))}.`)}
+          html: `<p class="chat-lead">Working capital is <b>${fmt.amt(rt.wc)}</b>, from ${fmt.amt(r0.wc)}. This is cash locked into simply running the business.</p>
+            ${factRow("Receivables", `${fmt.amt(last(c.balance.receivables))} — roughly ${recDays} days of sales, versus ${recDays0} days earlier. ${recDays > recDays0 + 5 ? "Customers are taking noticeably longer to pay." : "Collection discipline looks steady."}`)}
+            ${factRow("Inventory", `${fmt.amt(last(c.balance.inventory))} — about ${invDays} days of cost of sales.`)}
+            ${factRow("Owed soon", `Current liabilities ${fmt.amt(last(c.balance.currentLiabilities))}.`)}
             <p class="chat-hint">Growth eats working capital: more sales means more stock and more unpaid invoices. That's how a profitable company runs short of cash.</p>`,
           chips: [{ label: "Explain working capital", ask: "explain working capital" }, { label: "Explain receivables", ask: "explain receivables" }, { label: "How is the cash?", ask: "how is the cash flow" }]
         };
@@ -434,7 +439,7 @@ const FinLensChat = (() => {
       id: "greeting",
       test: (q) => /^(hi|hey|hello|hola|namaste|yo)\b/.test(q),
       answer: (r) => ({
-        html: `<p class="chat-lead">Hello. ${r ? `I have ${esc(shortName(r))}'s statements open — ask about any number, or any word you'd like unpacked.` : "Open a company and I'll read its statements with you."}</p>`,
+        html: `<p class="chat-lead">Hello. ${r ? `I have ${esc(shortName(r))}'s statements open — ask about any number, or any word you'd like unpacked.` : "Upload a company's statements and I'll read them with you."}</p>`,
         chips: DEFAULT_CHIPS
       })
     }
@@ -442,9 +447,9 @@ const FinLensChat = (() => {
 
   function noReportAnswer() {
     return {
-      html: `<p class="chat-lead">I need a company open before I can answer that from real numbers.</p>
-        <p>Open one from the landing page — or ask me to explain any concept and I'll teach it on its own.</p>`,
-      chips: [{ label: "Open a demo company", ask: "open a demo company" }, { label: "What is shareholders' equity?", ask: "what is shareholders equity" }]
+      html: `<p class="chat-lead">I need a company's statements open before I can answer that from real numbers.</p>
+        <p>Upload a PDF, CSV or JSON from the landing page — or ask me to explain any concept and I'll teach it on its own.</p>`,
+      chips: [{ label: "How do I upload?", ask: "how do I upload" }, { label: "What is shareholders' equity?", ask: "what is shareholders equity" }]
     };
   }
 
@@ -460,7 +465,7 @@ const FinLensChat = (() => {
 
     for (const intent of INTENTS) {
       if (!intent.test(q)) continue;
-      const needsReport = !["help", "demo", "greeting", "thanks", "glossary"].includes(intent.id);
+      const needsReport = !["help", "upload", "greeting", "thanks", "glossary"].includes(intent.id);
       if (needsReport && !r) {
         const key = findTerm(q);
         if (key) return { html: termAnswer(key), chips: termChips(key) };

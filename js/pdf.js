@@ -21,15 +21,13 @@ function loadPdfJs() {
   return pdfjsPromise;
 }
 
-// pdf.js hands back positioned text fragments. Group them into visual rows by
-// their y coordinate, then merge fragments that sit close enough on x to be one cell.
 function rowsFromTextContent(items) {
   const rows = [];
   for (const item of items) {
     if (!item.str || !item.str.trim()) continue;
     const y = item.transform[5];
     const x = item.transform[4];
-    let row = rows.find((r) => Math.abs(r.y - y) <= 3.2);
+    let row = rows.find((r) => Math.abs(r.y - y) <= 3.6);
     if (!row) {
       row = { y, frags: [] };
       rows.push(row);
@@ -42,16 +40,18 @@ function rowsFromTextContent(items) {
     const cells = [];
     for (const frag of row.frags) {
       const prev = cells[cells.length - 1];
-      if (prev && frag.x - (prev.x + prev.width) < 4) {
-        prev.str += frag.str;
+      const gap = prev ? frag.x - (prev.x + prev.width) : 99;
+      if (prev && gap < 10) {
+        prev.str += (gap > 1.5 ? " " : "") + frag.str;
         prev.width = frag.x + frag.width - prev.x;
       } else {
         cells.push({ x: frag.x, width: frag.width, str: frag.str });
       }
     }
     return {
+      y: row.y,
       cells: cells
-        .map((c) => ({ x: c.x, width: c.width, center: c.x + c.width / 2, text: c.str.trim() }))
+        .map((c) => ({ x: c.x, width: c.width, center: c.x + c.width / 2, text: c.str.replace(/\s+/g, " ").trim() }))
         .filter((c) => c.text),
       text: cells.map((c) => c.str).join(" ").replace(/\s+/g, " ").trim()
     };
@@ -63,22 +63,21 @@ async function pdfRows(file) {
   const data = new Uint8Array(await file.arrayBuffer());
   const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
   const rows = [];
-  // Annual reports bury the statements deep in the file, so read most of it.
   const pages = Math.min(doc.numPages, 220);
   for (let p = 1; p <= pages; p++) {
     const page = await doc.getPage(p);
     const content = await page.getTextContent();
     rows.push(...rowsFromTextContent(content.items));
   }
-  return rows;
+  return stitchPeriodRows(rows);
 }
 
-const NUM_RE = /^\(?-?\s*(?:₹|rs\.?|inr)?\s*-?[\d,]+(?:\.\d+)?\s*\)?%?$/i;
+const NUM_RE = /^(?:\(?-?\s*(?:₹|rs\.?|inr|usd|eur|gbp)?\s*-?[\d,]+(?:\.\d+)?\s*\)?%?|[-–—]|nil|n\.?a\.?)$/i;
 
 function parseNumber(text) {
   if (!text) return null;
-  let s = String(text).trim().replace(/^[₹]|(?:rs\.?|inr)\s*/gi, "").trim();
-  if (/^[-–—]$/.test(s)) return 0;
+  let s = String(text).trim().replace(/^(?:₹|rs\.?|inr|usd|eur|gbp)\s*/gi, "").trim();
+  if (/^[-–—]$/i.test(s) || /^nil$/i.test(s) || /^n\.?a\.?$/i.test(s)) return 0;
   const negative = /^\(.*\)$/.test(s) || /^[-–—]/.test(s);
   s = s.replace(/[()]/g, "").replace(/^[-–—]/, "").replace(/[,\s]/g, "").replace(/%$/, "");
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
@@ -94,92 +93,197 @@ function numbersIn(row) {
     .filter((n) => n.value != null);
 }
 
-const YEAR_RE = /^(?:fy\s?['’]?\d{2,4}|20\d{2}(?:\s?[-–/]\s?\d{2,4})?|\d{2}\s?[-–/]\s?\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-–\s']?\d{2,4}|q[1-4]\s?fy?\s?\d{2,4})$/i;
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const YEAR_RE = new RegExp(
+  "^(?:" +
+    "fy\\s?['’]?\\d{2,4}" +
+    "|20\\d{2}(?:\\s?[-–/]\\s?\\d{2,4})?" +
+    "|\\d{2}\\s?[-–/]\\s?\\d{2}" +
+    "|\\d{1,2}(?:st|nd|rd|th)?\\s+" + MONTH + "[a-z]*\\.?\\,?\\s*[-–]?\\s*\\d{2,4}" +
+    "|" + MONTH + "[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\,?\\s*[-–]?\\s*\\d{2,4}" +
+    "|" + MONTH + "[a-z]*\\.?\\,?\\s*[-–]?\\s*\\d{2,4}" +
+    "|q[1-4]\\s?fy?\\s?\\d{2,4}" +
+  ")$",
+  "i"
+);
+const PERIOD_PREFIX = /^(?:as at|as of|for the year ended|for the period ended|year ended|period ended|three months ended|quarter ended|ended|unaudited|audited)\s+/i;
+
+function cleanCell(text) {
+  return String(text).replace(/\s+/g, " ").trim();
+}
+
+function normalizePeriod(text) {
+  let s = cleanCell(text);
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(PERIOD_PREFIX, "");
+  } while (s !== prev);
+  return s.replace(/[.\s]+$/g, "").trim();
+}
 
 function periodYear(label) {
-  const fy = label.match(/\b(?:fy)\s?['’]?(\d{2,4})\b/i);
+  const s = normalizePeriod(label);
+  const fy = s.match(/\b(?:fy)\s?['’]?(\d{2,4})\b/i);
   if (fy) return Number(fy[1].length === 2 ? "20" + fy[1] : fy[1]);
-  const range = label.match(/\b(20\d{2})\s?[-–/]\s?(\d{2,4})\b/);
+  const range = s.match(/\b(20\d{2})\s?[-–/]\s?(\d{2,4})\b/);
   if (range) return Number(range[2].length === 2 ? "20" + range[2] : range[2]);
-  const four = label.match(/\b(20\d{2})\b/);
+  const four = s.match(/\b(20\d{2})\b/);
   if (four) return Number(four[1]);
-  const two = label.match(/\b(\d{2})\s?[-–/]\s?(\d{2})\b/);
+  const two = s.match(/\b(\d{2})\s?[-–/]\s?(\d{2})\b/);
   if (two) return Number("20" + two[2]);
-  const mon = label.match(/[-–\s'](\d{2,4})$/);
+  const mon = s.match(/(\d{2,4})$/);
   if (mon) return Number(mon[1].length === 2 ? "20" + mon[1] : mon[1]);
   return null;
 }
 
-// Every row that looks like a column header of reporting periods. A report can
-// repeat the header on each statement, sometimes with different column positions.
+function isYearCell(text) {
+  const raw = cleanCell(text);
+  const norm = normalizePeriod(text);
+  if (raw.length > 64) return false;
+  return YEAR_RE.test(norm) || YEAR_RE.test(raw);
+}
+
+function isNoteMarker(text) {
+  return /^(?:no\.?|note|notes)$/i.test(cleanCell(text));
+}
+
+function yearHits(row) {
+  const merged = [];
+  const cells = row.cells;
+  for (let i = 0; i < cells.length; i++) {
+    const a = cells[i];
+    const b = cells[i + 1];
+    const joined = b && !isNoteMarker(a.text) && (b.x - (a.x + a.width) < 36) ? cleanCell(a.text + " " + b.text) : null;
+    if (joined && isYearCell(joined) && !isYearCell(a.text)) {
+      merged.push({ x: a.x, width: b.x + b.width - a.x, center: (a.x + b.x + b.width) / 2, text: joined });
+      i += 1;
+    } else if (isYearCell(a.text)) {
+      merged.push({ x: a.x, width: a.width, center: a.center, text: cleanCell(a.text) });
+    }
+  }
+  return merged;
+}
+
+function stitchPeriodRows(rows) {
+  const out = rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c })) }));
+  for (let i = 1; i < out.length; i++) {
+    const prev = out[i - 1];
+    const cur = out[i];
+    const prevCue = /as at|for the year|year ended|period ended|three months|quarter/i.test(prev.text);
+    const hits = yearHits(cur);
+    if (hits.length < 2 || !prevCue) continue;
+    const cues = prev.cells.filter((c) => /as at|ended|year|period/i.test(c.text));
+    if (cues.length < 2) continue;
+    cur.cells = cur.cells.map((c) => {
+      const mate = cues.reduce((best, p) => {
+        const d = Math.abs(p.center - c.center);
+        return !best || d < best.d ? { d, p } : best;
+      }, null);
+      if (mate && mate.d < 40 && isYearCell(c.text) && !/as at|ended/i.test(c.text)) {
+        return { ...c, text: cleanCell(mate.p.text + " " + c.text) };
+      }
+      return c;
+    });
+  }
+  return out;
+}
+
 function headerCandidates(rows) {
   const found = [];
   rows.forEach((row, index) => {
-    const hits = row.cells.filter((c) => YEAR_RE.test(c.text.replace(/\s+/g, " ").trim()));
+    const hits = yearHits(row);
     if (hits.length < 2) return;
-    const labels = hits.map((c) => c.text.replace(/\s+/g, " ").trim());
+    const labels = hits.map((c) => c.text);
     if (new Set(labels).size !== labels.length) return;
     const years = labels.map(periodYear);
-    const descending = years.every((y) => y != null) && years.every((y, i) => i === 0 || y < years[i - 1]);
+    if (years.filter((y) => y != null).length < 2) return;
+    const descending = years.every((y) => y != null) && years.every((y, i) => i === 0 || y <= years[i - 1]);
     const centers = hits.map((c) => c.center);
-    const gaps = centers.slice(1).map((c, i) => c - centers[i]);
+    const gaps = centers.slice(1).map((c, i) => c - centers[i]).filter((g) => g > 0);
     found.push({
       index,
       reversed: descending,
       labels: descending ? [...labels].reverse() : labels,
       centers,
-      tolerance: Math.max(14, Math.min(...gaps) * 0.45)
+      tolerance: Math.max(18, (gaps.length ? Math.min(...gaps) : 40) * 0.55)
     });
   });
   return found;
 }
 
-// A full annual report also contains ten-year highlight tables and shareholding
-// grids. Rather than trusting the widest header, group headers by column count and
-// keep whichever group actually yields the most statement lines.
-function headerGroups(headers) {
-  const byCount = new Map();
-  for (const h of headers) {
-    const count = h.centers.length;
-    if (!byCount.has(count)) byCount.set(count, []);
-    byCount.get(count).push(h);
+const MAGNITUDES = [
+  { re: /\b(crores?|cr\.?)\b/, scale: 1e7 },
+  { re: /\b(lakhs?|lacs?)\b/, scale: 1e5 },
+  { re: /\b(billions?|bn)\b/, scale: 1e9 },
+  { re: /\b(millions?|mn|mio)\b/, scale: 1e6 },
+  { re: /\b(thousands?|'000|000s)\b/, scale: 1e3 }
+];
+
+const CURRENCY_HINTS = [
+  { re: /(₹|\brs\.?\b|\binr\b|\brupees?\b|\blakhs?\b|\blacs?\b|\bcrores?\b)/, code: "INR" },
+  { re: /(us\$|\busd\b|\bus dollars?\b)/, code: "USD" },
+  { re: /(€|\beur\b|\beuros?\b)/, code: "EUR" },
+  { re: /(£|\bgbp\b|\bpounds? sterling\b)/, code: "GBP" },
+  { re: /(¥|\bjpy\b|\byen\b)/, code: "JPY" },
+  { re: /(\baed\b|\bdirhams?\b)/, code: "AED" },
+  { re: /(\bchf\b|\bswiss francs?\b)/, code: "CHF" },
+  { re: /(\bsgd\b|\bs\$)/, code: "SGD" },
+  { re: /(\baud\b|\ba\$)/, code: "AUD" },
+  { re: /(\bcad\b|\bc\$)/, code: "CAD" },
+  { re: /(\$|\bdollars?\b)/, code: "USD" }
+];
+
+function detectUnits(rows) {
+  const head = rows.map((r) => r.text.toLowerCase()).join(" ");
+  const scopes = [
+    (head.match(/\(\s*(?:rs\.?|₹|inr)?\s*in\s+(?:lakhs?|lacs?|crores?|millions?|billions?|thousands?)\s*\)/g) || []).join(" "),
+    (head.match(/\(?\s*(?:all )?(?:amounts?|figures?|rs|₹|\$|€|£)[^)]{0,80}?(?:in|:)\s[^)]{0,60}\)?/g) || []).join(" "),
+    head
+  ];
+
+  let currency = "INR";
+  for (const scope of scopes) {
+    const hit = CURRENCY_HINTS.find((c) => c.re.test(scope));
+    if (hit) { currency = hit.code; break; }
   }
-  return [...byCount.values()];
+
+  let sourceScale = null;
+  for (const scope of scopes) {
+    const hit = MAGNITUDES.find((m) => m.re.test(scope));
+    if (hit) { sourceScale = hit.scale; break; }
+  }
+
+  const target = currency === "INR" ? 1e7 : 1e6;
+  const unit = currency === "INR" ? "crore" : "million";
+  return { currency, unit, factor: sourceScale ? sourceScale / target : 1 };
 }
 
-function detectScale(rows) {
-  const head = rows.slice(0, 200).map((r) => r.text.toLowerCase()).join(" ");
-  if (/\b(in\s+)?(₹|rs\.?|inr)?\s*(crores?|cr\b)/.test(head)) return { factor: 1, unit: "crore" };
-  if (/\b(in\s+)?(₹|rs\.?|inr)?\s*(lakhs?|lacs?)\b/.test(head)) return { factor: 0.01, unit: "lakh" };
-  if (/\b(in\s+)?(₹|rs\.?|inr)?\s*(millions?|mn)\b/.test(head)) return { factor: 0.1, unit: "million" };
-  if (/\b(in\s+)?(₹|rs\.?|inr)?\s*(thousands?|'000)\b/.test(head)) return { factor: 0.0001, unit: "thousand" };
-  return { factor: 1, unit: "crore" };
-}
-
-// Ordered most specific first: "total assets" must win over a bare "assets".
 const FIELDS = [
-  { key: "revenue", group: "income", patterns: [/revenue from operations/, /^total (revenue|income)\b/, /^net sales\b/, /^(gross )?turnover\b/, /^revenue\b/, /^sales\b/] },
-  { key: "cogs", group: "income", patterns: [/cost of goods sold/, /cost of materials consumed/, /cost of (sales|revenue)/, /^raw material/, /^material (cost|consumed)/] },
+  { key: "revenue", group: "income", allowZero: true, patterns: [/revenue from operations/, /^net sales\b/, /^(gross )?turnover\b/, /^revenue\b/, /^sales\b/] },
+  { key: "totalIncome", group: "income", patterns: [/total (revenue|income)/] },
+  { key: "otherIncome", group: "income", allowZero: true, patterns: [/^other income\b/] },
+  { key: "cogs", group: "income", allowZero: true, patterns: [/cost of goods sold/, /cost of materials consumed/, /cost of (sales|revenue)/, /^raw material/, /^material (cost|consumed)/] },
   { key: "grossProfit", group: "income", patterns: [/^gross (profit|margin)\b/] },
-  { key: "operatingProfit", group: "income", patterns: [/operating profit/, /\bebit\b/, /profit before interest and tax/, /^pbit\b/, /operating income/, /\bebitda\b/] },
-  { key: "interest", group: "income", patterns: [/finance costs?/, /interest (expense|cost|and finance)/, /finance charges/, /^interest\b/] },
-  { key: "pbt", group: "income", patterns: [/profit before tax/, /^pbt\b/] },
-  { key: "tax", group: "income", patterns: [/tax expense/, /^(current )?tax\b/, /provision for tax/] },
-  { key: "netProfit", group: "income", patterns: [/profit for the (year|period)/, /profit after tax/, /^net profit\b/, /^pat\b/, /net income/] },
+  { key: "operatingProfit", group: "income", patterns: [/operating profit/, /\bebit\b/, /profit before interest and tax/, /^pbit\b/, /operating income/, /\bebitda\b/, /from operations before exceptional/, /profit.{0,24}from operations/] },
+  { key: "interest", group: "income", allowZero: true, patterns: [/finance costs?/, /interest (expense|cost|and finance)/, /finance charges/, /^interest expense\b/] },
+  { key: "pbt", group: "income", patterns: [/profit before tax/, /profit.{0,18}before tax/, /^pbt\b/] },
+  { key: "tax", group: "income", allowZero: true, patterns: [/tax expense/, /^(current )?tax\b/, /provision for tax/, /taxes for earlier/] },
+  { key: "netProfit", group: "income", patterns: [/profit for the (year|period)/, /profit.{0,18}for the (year|period)/, /profit after tax/, /^net profit\b/, /^pat\b/, /net income/, /profit \/ \(loss\) for the/] },
 
-  { key: "cash", group: "balance", patterns: [/cash and cash equivalents/, /cash & cash equivalents/, /cash and bank/, /^cash\b/] },
-  { key: "receivables", group: "balance", patterns: [/trade receivables/, /accounts receivable/, /sundry debtors/, /^debtors\b/, /^receivables\b/] },
-  { key: "inventory", group: "balance", patterns: [/^inventor(y|ies)\b/, /stock[- ]in[- ]trade/, /closing stock/] },
+  { key: "cash", group: "balance", allowZero: true, patterns: [/cash and cash equivalents/, /cash & cash equivalents/, /cash and bank/, /^cash on hand/, /^cash\b/] },
+  { key: "receivables", group: "balance", allowZero: true, patterns: [/trade receivables/, /accounts receivable/, /sundry debtors/, /^debtors\b/, /^receivables\b/] },
+  { key: "inventory", group: "balance", allowZero: true, patterns: [/^inventor(y|ies)\b/, /stock[- ]in[- ]trade/, /closing stock/] },
   { key: "currentAssets", group: "balance", patterns: [/total current assets/, /^current assets\b/] },
-  { key: "totalAssets", group: "balance", patterns: [/total assets/] },
+  { key: "totalAssets", group: "balance", patterns: [/total assets/, /total assets\s*\(/] },
   { key: "currentLiabilities", group: "balance", patterns: [/total current liabilities/, /^current liabilities\b/] },
-  { key: "totalDebt", group: "balance", patterns: [/total (borrowings|debt)/, /^borrowings\b/, /^long[- ]term borrowings/, /^loans? funds?\b/] },
-  { key: "equity", group: "balance", patterns: [/total equity\b/, /shareholders'? (equity|funds)/, /stakeholders'? equity/, /^net worth\b/, /equity and (other )?reserves/, /^total (shareholders|share holders)/] },
+  { key: "totalDebt", group: "balance", allowZero: true, patterns: [/total (borrowings|debt)/, /current borrowings/, /^borrowings\b/, /^long[- ]term borrowings/, /^loans? funds?\b/, /short[- ]term borrowings/] },
+  { key: "equity", group: "balance", patterns: [/total equity\b/, /shareholders?'?s? (equity|funds)/, /stakeholders?'?s? equity/, /^net worth\b/, /equity and (other )?reserves/, /^total (shareholders|share holders)/] },
 
-  { key: "operating", group: "cashflow", patterns: [/net cash (flow )?(generated |used )?(from|in) operating/, /cash (flow|generated)? ?(from|in) operating activities/, /^operating activities\b/] },
-  { key: "investing", group: "cashflow", patterns: [/net cash (flow )?(generated |used )?(from|in) investing/, /cash (flow)? ?(from|in) investing activities/, /^investing activities\b/] },
-  { key: "financing", group: "cashflow", patterns: [/net cash (flow )?(generated |used )?(from|in) financing/, /cash (flow)? ?(from|in) financing activities/, /^financing activities\b/] },
-  { key: "capex", group: "cashflow", patterns: [/purchase of (property|plant|fixed assets|tangible)/, /capital expenditure/, /^capex\b/, /additions to (property|fixed assets)/, /payments? for (property|fixed assets)/] }
+  { key: "operating", group: "cashflow", patterns: [/net cash.{0,40}operating/, /cash (flow|generated)? ?(from|in) operating activities/, /^operating activities\b/] },
+  { key: "investing", group: "cashflow", patterns: [/net cash.{0,40}investing/, /cash (flow)? ?(from|in) investing activities/, /^investing activities\b/] },
+  { key: "financing", group: "cashflow", patterns: [/net cash.{0,40}financing/, /cash (flow)? ?(from|in) financing activities/, /^financing activities\b/] },
+  { key: "capex", group: "cashflow", allowZero: true, patterns: [/purchase of (property|plant|fixed assets|tangible)/, /capital expenditure/, /^capex\b/, /additions to (property|fixed assets)/, /payments? for (property|fixed assets)/] }
 ];
 
 function labelOf(row) {
@@ -189,15 +293,16 @@ function labelOf(row) {
     .toLowerCase()
     .replace(/[₹"']/g, "")
     .replace(/\s+/g, " ")
+    .replace(/^[ivxlcdm]+[\.)\s]+/i, "")
     .replace(/^[\d.\s]*[).]?\s*/, "")
+    .replace(/\s*\([^)]{0,24}\)\s*/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
-// Take the number sitting under each period column. This is what keeps a note
-// reference column ("Revenue  8  1,240  1,100") from shifting the whole row.
 function alignedValues(row, header) {
   const nums = numbersIn(row);
-  if (nums.length < header.centers.length) return null;
+  if (!nums.length) return null;
   const used = new Set();
   const values = [];
   for (const col of header.centers) {
@@ -218,8 +323,6 @@ function alignedValues(row, header) {
   return values;
 }
 
-// Layouts that defeat column alignment (wrapped labels, merged cells) still get
-// a chance: drop leading numbers that look like note references, then read left to right.
 function sequentialValues(row, count) {
   let nums = numbersIn(row);
   if (nums.length > count) {
@@ -227,38 +330,84 @@ function sequentialValues(row, count) {
     const head = nums.slice(0, extra);
     const tail = nums.slice(extra);
     const tailMax = Math.max(...tail.map((n) => Math.abs(n.value)), 0);
-    const looksLikeNotes = head.every((n) => Number.isInteger(n.value) && Math.abs(n.value) < 100 && Math.abs(n.value) * 8 < tailMax);
-    nums = looksLikeNotes ? tail : nums.slice(0, count);
+    const looksLikeNotes = head.every((n) => Number.isInteger(n.value) && n.value > 0 && n.value < 80 && (tailMax === 0 || n.value * 8 < tailMax || n.value <= 40));
+    nums = looksLikeNotes ? tail : nums.slice(-count);
   }
   if (nums.length < count) return null;
   return nums.slice(0, count).map((n) => n.value);
 }
 
-// A header only governs the rows beneath it, until the next table starts. Reading
-// a row against a header from a different table is how silent mis-parsing happens.
-const MAX_BAND_ROWS = 140;
+const MAX_BAND_ROWS = 160;
 
-function buildBands(group, allHeaderIndices, rowCount) {
-  return group.map((header) => {
-    const next = allHeaderIndices.find((i) => i > header.index);
-    const end = Math.min(next === undefined ? rowCount : next, header.index + 1 + MAX_BAND_ROWS);
-    return { header, start: header.index + 1, end };
-  });
+function isNoteNumber(v) {
+  return Number.isInteger(v) && v > 0 && v < 80;
+}
+
+function valuesFor(row, header, count) {
+  const aligned = alignedValues(row, header);
+  const sequential = sequentialValues(row, count);
+  if (aligned && sequential) {
+    if (aligned.some(isNoteNumber) && sequential.some((v) => !isNoteNumber(v))) return sequential;
+    if (hasSignal(aligned) && !aligned.some(isNoteNumber)) return aligned;
+    if (hasSignal(sequential)) return sequential;
+    return aligned;
+  }
+  return aligned || sequential;
+}
+
+function extractSequentialBand(rows, labels, header, stop) {
+  const count = header.centers.length;
+  const start = header.index + 1;
+  const end = Math.min(rows.length, stop || start + 90, start + 90);
+  const found = {};
+  const source = {};
+  for (const field of FIELDS) {
+    let zeroHit = null;
+    for (const pattern of field.patterns) {
+      for (let i = start; i < end; i++) {
+        const label = labels[i];
+        if (!label || label.length > 140 || !pattern.test(label)) continue;
+        let values = sequentialValues(rows[i], count);
+        if (!values && i + 1 < end) values = sequentialValues(rows[i + 1], count);
+        if (!values) continue;
+        const packed = header.reversed ? [...values].reverse() : values;
+        if (packed.some((v) => v !== 0)) {
+          found[field.key] = packed;
+          source[field.key] = header;
+          zeroHit = null;
+          break;
+        }
+        if (field.allowZero && !zeroHit) zeroHit = packed;
+      }
+      if (found[field.key]) break;
+    }
+    if (!found[field.key] && zeroHit) {
+      found[field.key] = zeroHit;
+      source[field.key] = header;
+    }
+  }
+  return { found, source };
 }
 
 function matchField(rows, labels, field, bands, count) {
+  let zeroHit = null;
   for (const pattern of field.patterns) {
     for (const band of bands) {
       for (let i = band.start; i < band.end; i++) {
         const label = labels[i];
-        if (!label || label.length > 90 || !pattern.test(label)) continue;
-        const values = alignedValues(rows[i], band.header) || sequentialValues(rows[i], count);
-        if (!values || !values.some((v) => v !== 0)) continue;
-        return { values: band.header.reversed ? [...values].reverse() : values, header: band.header };
+        if (!label || label.length > 140 || !pattern.test(label)) continue;
+        let values = valuesFor(rows[i], band.header, count);
+        if (!values && i + 1 < band.end && !numbersIn(rows[i]).length) {
+          values = valuesFor(rows[i + 1], band.header, count);
+        }
+        if (!values) continue;
+        const packed = { values: band.header.reversed ? [...values].reverse() : values, header: band.header };
+        if (packed.values.some((v) => v !== 0)) return packed;
+        if (field.allowZero && !zeroHit) zeroHit = packed;
       }
     }
   }
-  return null;
+  return zeroHit;
 }
 
 function extractFields(rows, labels, bands, count) {
@@ -274,19 +423,17 @@ function extractFields(rows, labels, bands, count) {
   return { found, source };
 }
 
-// Only pick a specific peer set when the document says so; otherwise the broad
-// benchmark is the honest default.
 function guessIndustry(rows) {
-  const text = rows.map((r) => r.text).join(" ").toLowerCase();
+  const text = rows.slice(0, 400).map((r) => r.text).join(" ").toLowerCase();
   if (/\b(chemical|chemicals|speciality chemical|specialty chemical|agrochem|petrochem)\b/.test(text)) return "Specialty Chemicals";
-  if (/\b(fmcg|consumer goods|foods|beverage|personal care|household products|dairy)\b/.test(text)) return "FMCG";
+  if (/\b(fmcg|fast[- ]moving consumer|personal care|household products)\b/.test(text)) return "FMCG";
   return "General";
 }
 
 function guessName(rows, fallback) {
-  for (const row of rows.slice(0, 25)) {
+  for (const row of rows.slice(0, 80)) {
     const t = row.text.trim();
-    if (/\b(limited|ltd\.?|plc|inc\.?|llp|private)\b/i.test(t) && t.length <= 70) {
+    if (/\b(limited|ltd\.?|plc|inc\.?|llp|private)\b/i.test(t) && t.length <= 80 && !/auditor|secretary|director|annexure|statement/i.test(t)) {
       return t.replace(/\s+/g, " ").replace(/[,.]$/, "");
     }
   }
@@ -299,37 +446,154 @@ function guessName(rows, fallback) {
   return fallback;
 }
 
+function hasSignal(arr) {
+  return Array.isArray(arr) && arr.some((v) => v !== 0);
+}
+
+function nearbyText(rows, index, span = 8) {
+  return rows.slice(Math.max(0, index - span), Math.min(rows.length, index + span)).map((r) => r.text).join(" ").toLowerCase();
+}
+
+function statementBoost(rows, header) {
+  const t = nearbyText(rows, header.index, 10);
+  let n = 0;
+  if (/amount recognised in balance sheet|gratuity|plan assets|defined benefit|fair value of plan/.test(t)) n -= 120;
+  if (/statement of profit|profit and loss for the|statement of profit and loss/.test(t)) n += 90;
+  if (/balance sheet as at|standalone balance sheet|consolidated balance sheet/.test(t)) n += 90;
+  else if (/\bbalance sheet\b/.test(t) && /\bparticulars\b/.test(t) && !/recognised in/.test(t)) n += 50;
+  if (/cash flow statement|statement of cash flows/.test(t)) n += 70;
+  if (/\bparticulars\b/.test(t)) n += 12;
+  if (/\bnote\b/.test(t)) n += 8;
+  if (header.centers.length >= 2 && header.centers.length <= 4) n += 20;
+  if (header.centers.length >= 8) n -= 30;
+  return n;
+}
+
+function periodKey(header) {
+  return header.labels.map(periodYear).join(",");
+}
+
+function bandEndFor(header, headerIndices, rows) {
+  const next = headerIndices.find((i) => i > header.index);
+  let end = Math.min(next === undefined ? rows.length : next, header.index + 1 + MAX_BAND_ROWS);
+  for (let i = header.index + 6; i < end; i++) {
+    if (/^notes forming parts|^notes to the (standalone |consolidated )?financial|^significant accounting policies/.test(rows[i].text.toLowerCase())) {
+      end = i;
+      break;
+    }
+  }
+  return end;
+}
+
+function mergeFound(found, source, extra, extraSource) {
+  for (const [key, values] of Object.entries(extra)) {
+    if (!found[key] || (hasSignal(values) && !hasSignal(found[key]))) {
+      found[key] = values;
+      source[key] = extraSource[key];
+    }
+  }
+}
+
+function displayPeriod(label) {
+  const y = periodYear(label);
+  const s = normalizePeriod(label);
+  if (y && /mar/i.test(s)) return "FY" + String(y).slice(-2);
+  if (s && s.length <= 12) return s;
+  return y ? String(y) : label;
+}
+
+function pickRevenue(found) {
+  if (hasSignal(found.totalIncome)) return found.totalIncome;
+  if (hasSignal(found.otherIncome) && (!found.revenue || !hasSignal(found.revenue))) {
+    return found.revenue && found.revenue.length === found.otherIncome.length
+      ? found.otherIncome.map((v, i) => v + found.revenue[i])
+      : found.otherIncome;
+  }
+  if (hasSignal(found.revenue)) return found.revenue;
+  if (hasSignal(found.otherIncome)) return found.otherIncome;
+  if (found.totalIncome) return found.totalIncome;
+  if (found.revenue) return found.revenue;
+  return null;
+}
+
 function parsePdfRows(rows, fileName) {
   const headers = headerCandidates(rows);
-  const groups = headerGroups(headers);
-  if (!groups.length) {
-    throw new Error("No reporting periods were found in it. FinLens needs a statement table with year columns such as FY23 and FY24 — the CSV template always works.");
+  if (!headers.length) {
+    throw new Error("No reporting periods were found in it. FinLens needs a statement table with year columns such as FY23, 2023-24 or 31 March 2026 — the CSV template always works.");
   }
   const labels = rows.map(labelOf);
   const headerIndices = headers.map((h) => h.index).sort((a, b) => a - b);
 
-  let best = null;
-  for (const group of groups) {
-    const columns = group[0].centers.length;
-    const bands = buildBands(group, headerIndices, rows.length);
-    const { found, source } = extractFields(rows, labels, bands, columns);
-    const score = Object.keys(found).length;
-    if (!best || score > best.score || (score === best.score && columns > best.columns)) {
-      best = { group, found, source, score, columns };
+  const scored = [];
+  for (const header of headers) {
+    const columns = header.centers.length;
+    if (columns < 2 || columns > 8) continue;
+    const end = bandEndFor(header, headerIndices, rows);
+    const bands = [{ header, start: header.index + 1, end }];
+    const { found: local, source } = extractFields(rows, labels, bands, columns);
+    const seq = extractSequentialBand(rows, labels, header, end);
+    mergeFound(local, source, seq.found, seq.source);
+    scored.push({ header, found: local, source, boost: statementBoost(rows, header), columns });
+  }
+
+  const clusters = [];
+  const ordered = [...scored].sort((a, b) => a.header.index - b.header.index);
+  for (const item of ordered) {
+    const cluster = clusters[clusters.length - 1];
+    const prev = cluster && cluster[cluster.length - 1];
+    if (
+      prev &&
+      item.header.index - prev.header.index < 220 &&
+      item.columns === prev.columns &&
+      periodKey(item.header) === periodKey(prev.header)
+    ) {
+      cluster.push(item);
+    } else {
+      clusters.push([item]);
     }
   }
-  const found = best.found;
-  // Name the periods after the table the revenue line came from, not some other
-  // grid that happens to share the same column count.
-  const primary = best.source.revenue || best.source[Object.keys(best.source)[0]] || best.group[0];
-  const scale = detectScale(rows);
 
-  if (!found.revenue) {
-    throw new Error("The year columns are there, but no revenue line could be matched, so the layout is one FinLens cannot follow. The CSV template always works.");
+  const ANCHORS = ["totalAssets", "netProfit", "totalIncome", "currentAssets", "equity", "operating"];
+  let best = null;
+  let bestScore = -1;
+  for (const cluster of clusters) {
+    const keys = new Set();
+    let boost = 0;
+    let signals = 0;
+    for (const item of cluster) {
+      boost = Math.max(boost, item.boost);
+      for (const [k, v] of Object.entries(item.found)) {
+        keys.add(k);
+        if (hasSignal(v)) signals += 1;
+      }
+    }
+    const statementish = ANCHORS.filter((k) => keys.has(k)).length;
+    const score = statementish * 50 + signals * 8 + boost + (cluster[0].columns <= 4 ? 8 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = cluster;
+    }
   }
 
+  const found = {};
+  const source = {};
+  if (best) {
+    for (const item of best) mergeFound(found, source, item.found, item.source);
+  }
+  const primary = source.netProfit || source.totalIncome || source.totalAssets || source.revenue || (best && best[0].header);
+  if (!primary) {
+    throw new Error("No reporting periods were found in it. FinLens needs a statement table with year columns such as FY23, 2023-24 or 31 March 2026 — the CSV template always works.");
+  }
+  const units = detectUnits(rows);
+  const scale = { factor: units.factor };
   const scaled = (arr) => arr.map((v) => v * scale.factor);
-  const rev = scaled(found.revenue);
+
+  const revenueSeries = pickRevenue(found);
+  if (!revenueSeries) {
+    throw new Error("The year columns are there, but no income line could be matched, so the layout is one FinLens cannot follow. The CSV template always works.");
+  }
+
+  const rev = scaled(revenueSeries);
   const estimated = [];
 
   const take = (key, fallback) => {
@@ -342,31 +606,32 @@ function parsePdfRows(rows, fileName) {
     ? scaled(found.cogs)
     : found.grossProfit
       ? rev.map((r, i) => r - scaled(found.grossProfit)[i])
-      : take("cogs", (r) => r * 0.65);
+      : (estimated.push("cogs"), rev.map(() => 0));
 
   let operatingProfit;
   if (found.operatingProfit) operatingProfit = scaled(found.operatingProfit);
-  else if (found.pbt && found.interest) operatingProfit = scaled(found.pbt).map((v, i) => v + scaled(found.interest)[i]);
+  else if (found.pbt && found.interest) operatingProfit = scaled(found.pbt).map((v, i) => v + Math.abs(scaled(found.interest)[i]));
+  else if (found.pbt) operatingProfit = scaled(found.pbt);
   else operatingProfit = take("operatingProfit", (r) => r * 0.12);
 
   let netProfit;
   if (found.netProfit) netProfit = scaled(found.netProfit);
   else if (found.pbt && found.tax) netProfit = scaled(found.pbt).map((v, i) => v - Math.abs(scaled(found.tax)[i]));
-  else if (found.pbt) netProfit = scaled(found.pbt).map((v) => v * 0.75);
+  else if (found.pbt) netProfit = scaled(found.pbt);
   else netProfit = take("netProfit", (r) => r * 0.08);
 
-  const interest = found.interest ? scaled(found.interest).map((v) => Math.abs(v)) : take("interest", (r, i) => Math.abs(operatingProfit[i]) * 0.15);
+  const interest = found.interest ? scaled(found.interest).map((v) => Math.abs(v)) : take("interest", () => 0);
   const cash = take("cash", (r) => r * 0.08);
-  const receivables = take("receivables", (r) => r * 0.15);
-  const inventory = take("inventory", (r, i) => Math.abs(cogs[i]) * 0.2);
+  const receivables = found.receivables ? scaled(found.receivables) : take("receivables", () => 0);
+  const inventory = found.inventory ? scaled(found.inventory) : take("inventory", () => 0);
   const currentAssets = found.currentAssets ? scaled(found.currentAssets) : (estimated.push("currentAssets"), rev.map((_, i) => cash[i] + receivables[i] + inventory[i]));
   const totalAssets = found.totalAssets ? scaled(found.totalAssets) : (estimated.push("totalAssets"), currentAssets.map((v) => v * 2));
   const currentLiabilities = found.currentLiabilities ? scaled(found.currentLiabilities) : (estimated.push("currentLiabilities"), currentAssets.map((v) => v * 0.6));
-  const totalDebt = take("totalDebt", (r) => r * 0.3);
+  const totalDebt = found.totalDebt ? scaled(found.totalDebt) : take("totalDebt", () => 0);
   const equity = found.equity ? scaled(found.equity) : (estimated.push("equity"), totalAssets.map((v) => v * 0.5));
 
-  const operating = found.operating ? scaled(found.operating) : (estimated.push("operating"), netProfit.map((v) => v * 0.9));
-  const investing = found.investing ? scaled(found.investing) : (estimated.push("investing"), rev.map((r) => -r * 0.08));
+  const operating = found.operating ? scaled(found.operating) : (estimated.push("operating"), netProfit.map((v) => v));
+  const investing = found.investing ? scaled(found.investing) : (estimated.push("investing"), rev.map(() => 0));
   const financing = found.financing ? scaled(found.financing) : (estimated.push("financing"), rev.map(() => 0));
   const capex = found.capex ? scaled(found.capex).map((v) => Math.abs(v)) : (estimated.push("capex"), investing.map((v) => Math.abs(v)));
 
@@ -379,9 +644,9 @@ function parsePdfRows(rows, fileName) {
     name: guessName(rows, fileName.replace(/\.pdf$/i, "")),
     ticker: "N/A",
     industry: guessIndustry(rows),
-    currency: "INR",
-    unit: "crore",
-    periods: primary.labels,
+    currency: units.currency,
+    unit: units.unit,
+    periods: primary.labels.map(displayPeriod),
     source: note,
     estimatedFields: estimated,
     income: { revenue: rev, cogs, operatingProfit, netProfit, interest },
@@ -396,6 +661,7 @@ async function parsePdfFile(file) {
     throw new Error("There is no readable text in it, so it is probably a scan. FinLens cannot read numbers out of an image — use the CSV template instead.");
   }
   const company = parsePdfRows(rows, file.name);
+  if (typeof window !== "undefined") window.__finlensLast = company;
   if (company.periods.length < 2) {
     throw new Error("Only one reporting period was found. FinLens needs at least two so it can compare years.");
   }

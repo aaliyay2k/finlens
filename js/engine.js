@@ -1,4 +1,50 @@
+const UNITS = {
+  crore: { suffix: " Cr", scale: 1e7, word: "crore" },
+  lakh: { suffix: " L", scale: 1e5, word: "lakh" },
+  billion: { suffix: " bn", scale: 1e9, word: "billion" },
+  million: { suffix: " mn", scale: 1e6, word: "million" },
+  thousand: { suffix: "k", scale: 1e3, word: "thousand" },
+  absolute: { suffix: "", scale: 1, word: "units" }
+};
+
+const CURRENCIES = {
+  INR: { symbol: "₹", locale: "en-IN", home: "crore" },
+  USD: { symbol: "$", locale: "en-US", home: "million" },
+  EUR: { symbol: "€", locale: "en-GB", home: "million" },
+  GBP: { symbol: "£", locale: "en-GB", home: "million" },
+  JPY: { symbol: "¥", locale: "en-US", home: "million" },
+  AUD: { symbol: "A$", locale: "en-AU", home: "million" },
+  CAD: { symbol: "C$", locale: "en-CA", home: "million" },
+  SGD: { symbol: "S$", locale: "en-SG", home: "million" },
+  AED: { symbol: "AED ", locale: "en-US", home: "million" },
+  CHF: { symbol: "CHF ", locale: "en-US", home: "million" }
+};
+
 const fmt = {
+  money: { currency: "INR", unit: "crore", symbol: "₹", suffix: " Cr", locale: "en-IN" },
+
+  // Figures are stored in whatever unit the source reported. Display reads from here.
+  setUnits(currency, unit) {
+    const cur = CURRENCIES[String(currency || "INR").toUpperCase()] || CURRENCIES.INR;
+    const u = UNITS[String(unit || "").toLowerCase()] || UNITS[cur.home];
+    fmt.money = {
+      currency: String(currency || "INR").toUpperCase(),
+      unit: u.word,
+      symbol: cur.symbol,
+      suffix: u.suffix,
+      locale: cur.locale
+    };
+  },
+  sym() { return fmt.money.symbol; },
+  // Teaching analogies are written with rupees; swap the glyph for other currencies.
+  localize(text) {
+    const s = String(text);
+    return fmt.money.symbol === "₹" ? s : s.replace(/₹/g, fmt.money.symbol);
+  },
+  unitNote() {
+    const tail = fmt.money.suffix.trim();
+    return tail ? `figures in ${fmt.money.symbol} ${tail}` : `figures in ${fmt.money.currency}`;
+  },
   pct(n, digits = 0) {
     if (n == null || !isFinite(n)) return "—";
     const v = n * 100;
@@ -15,10 +61,11 @@ const fmt = {
     const sign = v > 0.05 ? "+" : "";
     return sign + v.toFixed(1) + " pp";
   },
-  cr(n) {
+  amt(n) {
     if (n == null || !isFinite(n)) return "—";
+    const m = fmt.money;
     const sign = n < 0 ? "−" : "";
-    return sign + "₹" + Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 1 }) + " Cr";
+    return sign + m.symbol + Math.abs(n).toLocaleString(m.locale, { maximumFractionDigits: 1 }) + m.suffix;
   },
   x(n) {
     if (n == null || !isFinite(n)) return "—";
@@ -32,7 +79,11 @@ const fmt = {
   },
   num(n, d = 1) {
     if (n == null || !isFinite(n)) return "—";
-    return n.toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: 0 });
+    return n.toLocaleString(fmt.money.locale, { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  },
+  rupees(n) {
+    if (n == null || !isFinite(n)) return "—";
+    return fmt.sym() + n.toFixed(2);
   }
 };
 
@@ -94,9 +145,9 @@ function detectFlags(company, r) {
       id: "rev-ocf",
       severity: "high",
       title: "Revenue is rising, but operating cash flow has declined for two consecutive years",
-      investor: `Sales look healthy on the surface. Cash actually produced by the business, though, has been shrinking for two years in a row — from ${fmt.cr(c.operating[n - 3])} to ${fmt.cr(last(c.operating))}. Reported profit can look fine while the cash is getting harder to collect.`,
-      analyst: `Top-line CAGR is positive while OCF has fallen in both ${periods[n - 2]} and ${periods[n - 1]}. PAT of ${fmt.cr(last(i.netProfit))} versus OCF of ${fmt.cr(last(c.operating))} implies weakening cash conversion. Investigate working-capital absorption, revenue quality, and any one-off accruals.`,
-      evidence: `Revenue ${fmt.cr(i.revenue[0])} → ${fmt.cr(last(i.revenue))} · OCF ${fmt.cr(c.operating[n - 3])} → ${fmt.cr(c.operating[n - 2])} → ${fmt.cr(last(c.operating))}`
+      investor: `Sales look healthy on the surface. Cash actually produced by the business, though, has been shrinking for two years in a row — from ${fmt.amt(c.operating[n - 3])} to ${fmt.amt(last(c.operating))}. Reported profit can look fine while the cash is getting harder to collect.`,
+      analyst: `Top-line CAGR is positive while OCF has fallen in both ${periods[n - 2]} and ${periods[n - 1]}. PAT of ${fmt.amt(last(i.netProfit))} versus OCF of ${fmt.amt(last(c.operating))} implies weakening cash conversion. Investigate working-capital absorption, revenue quality, and any one-off accruals.`,
+      evidence: `Revenue ${fmt.amt(i.revenue[0])} → ${fmt.amt(last(i.revenue))} · OCF ${fmt.amt(c.operating[n - 3])} → ${fmt.amt(c.operating[n - 2])} → ${fmt.amt(last(c.operating))}`
     });
   }
 
@@ -109,7 +160,7 @@ function detectFlags(company, r) {
       title: "Receivables are growing faster than revenue",
       investor: `Customers appear to be taking longer to pay. Money owed to the company grew about ${fmt.pct(recCagr)} a year, while sales grew about ${fmt.pct(revCagr)} a year. That can mean looser credit, slower collections, or sales that are harder to turn into cash.`,
       analyst: `Receivables CAGR ${fmt.pct(recCagr, 1)} vs revenue CAGR ${fmt.pct(revCagr, 1)}. Receivables/sales moved from ${fmt.pct(r[0].recToSales)} to ${fmt.pct(last(r).recToSales)}. Check ageing, channel stuffing, and related-party balances.`,
-      evidence: `Receivables ${fmt.cr(b.receivables[0])} → ${fmt.cr(last(b.receivables))} · Sales ${fmt.cr(i.revenue[0])} → ${fmt.cr(last(i.revenue))}`
+      evidence: `Receivables ${fmt.amt(b.receivables[0])} → ${fmt.amt(last(b.receivables))} · Sales ${fmt.amt(i.revenue[0])} → ${fmt.amt(last(i.revenue))}`
     });
   }
 
@@ -122,9 +173,9 @@ function detectFlags(company, r) {
       id: "debt-profit",
       severity: "high",
       title: "Debt increased significantly while profitability stayed weak",
-      investor: `The company borrowed a lot more — debt went from ${fmt.cr(b.totalDebt[0])} to ${fmt.cr(last(b.totalDebt))} — but profit barely improved (${fmt.cr(i.netProfit[0])} to ${fmt.cr(last(i.netProfit))}). Extra borrowing without extra earning power is a warning to look at.`,
-      analyst: `Gross debt +${fmt.pct(debtUp)} over the window while PAT CAGR is ${fmt.pct(cagr(i.netProfit[0], last(i.netProfit), yearsSpan(periods)), 1)}. Interest rose to ${fmt.cr(last(i.interest))}; coverage is now ${fmt.x(last(r).interestCover)}. Review use of proceeds vs incremental ROIC.`,
-      evidence: `Debt ${fmt.cr(b.totalDebt[0])} → ${fmt.cr(last(b.totalDebt))} · PAT ${fmt.cr(i.netProfit[0])} → ${fmt.cr(last(i.netProfit))} · Interest cover ${fmt.x(r[0].interestCover)} → ${fmt.x(last(r).interestCover)}`
+      investor: `The company borrowed a lot more — debt went from ${fmt.amt(b.totalDebt[0])} to ${fmt.amt(last(b.totalDebt))} — but profit barely improved (${fmt.amt(i.netProfit[0])} to ${fmt.amt(last(i.netProfit))}). Extra borrowing without extra earning power is a warning to look at.`,
+      analyst: `Gross debt +${fmt.pct(debtUp)} over the window while PAT CAGR is ${fmt.pct(cagr(i.netProfit[0], last(i.netProfit), yearsSpan(periods)), 1)}. Interest rose to ${fmt.amt(last(i.interest))}; coverage is now ${fmt.x(last(r).interestCover)}. Review use of proceeds vs incremental ROIC.`,
+      evidence: `Debt ${fmt.amt(b.totalDebt[0])} → ${fmt.amt(last(b.totalDebt))} · PAT ${fmt.amt(i.netProfit[0])} → ${fmt.amt(last(i.netProfit))} · Interest cover ${fmt.x(r[0].interestCover)} → ${fmt.x(last(r).interestCover)}`
     });
   }
 
@@ -136,7 +187,7 @@ function detectFlags(company, r) {
       title: "Inventory growth is substantially higher than sales growth",
       investor: `Stock in the warehouse grew much faster than what customers are buying. Inventory rose about ${fmt.pct(invCagr)} a year versus sales growth of ${fmt.pct(revCagr)}. That can tie up cash, and in a downturn leftover stock may have to be sold cheaply.`,
       analyst: `Inventory CAGR ${fmt.pct(invCagr, 1)} vs revenue CAGR ${fmt.pct(revCagr, 1)}. Inventory/COGS ${fmt.pct(r[0].invToCogs)} → ${fmt.pct(last(r).invToCogs)}. Probe mix, slow-moving SKUs, and input-price stocking.`,
-      evidence: `Inventory ${fmt.cr(b.inventory[0])} → ${fmt.cr(last(b.inventory))} · Revenue ${fmt.cr(i.revenue[0])} → ${fmt.cr(last(i.revenue))}`
+      evidence: `Inventory ${fmt.amt(b.inventory[0])} → ${fmt.amt(last(b.inventory))} · Revenue ${fmt.amt(i.revenue[0])} → ${fmt.amt(last(i.revenue))}`
     });
   }
 
@@ -145,9 +196,9 @@ function detectFlags(company, r) {
       id: "liquidity",
       severity: "watch",
       title: "Liquidity has weakened versus short-term obligations",
-      investor: `The company now has ₹${last(r).currentRatio.toFixed(2)} of current assets for every ₹1 of short-term obligations, compared with ₹${r[0].currentRatio.toFixed(2)} previously. That does not mean it cannot pay its bills, but the safety margin is thinner.`,
-      analyst: `Current ratio ${fmt.x(r[0].currentRatio)} → ${fmt.x(last(r).currentRatio)}; quick ratio ${fmt.x(last(r).quickRatio)}. Working capital ${fmt.cr(r[0].wc)} → ${fmt.cr(last(r).wc)}.`,
-      evidence: `Current assets ${fmt.cr(last(b.currentAssets))} vs current liabilities ${fmt.cr(last(b.currentLiabilities))}`
+      investor: `The company now has ${fmt.rupees(last(r).currentRatio)} of current assets for every ${fmt.sym()}1 of short-term obligations, compared with ${fmt.rupees(r[0].currentRatio)} previously. That does not mean it cannot pay its bills, but the safety margin is thinner.`,
+      analyst: `Current ratio ${fmt.x(r[0].currentRatio)} → ${fmt.x(last(r).currentRatio)}; quick ratio ${fmt.x(last(r).quickRatio)}. Working capital ${fmt.amt(r[0].wc)} → ${fmt.amt(last(r).wc)}.`,
+      evidence: `Current assets ${fmt.amt(last(b.currentAssets))} vs current liabilities ${fmt.amt(last(b.currentLiabilities))}`
     });
   }
 
@@ -156,9 +207,9 @@ function detectFlags(company, r) {
       id: "cash-drain",
       severity: "watch",
       title: "Cash on the balance sheet has declined for three consecutive years",
-      investor: `The cash pile has been shrinking for three years, from ${fmt.cr(b.cash[n - 3])} to ${fmt.cr(last(b.cash))}. A growing company can spend cash on purpose — but you want to know whether that spend is building the business or plugging holes.`,
-      analyst: `Cash ${fmt.cr(b.cash[n - 3])} → ${fmt.cr(last(b.cash))}. Pair with FCF of ${fmt.cr(last(r).fcf)} and financing cash flow of ${fmt.cr(last(c.financing))}.`,
-      evidence: `Cash balances: ${b.cash.map((v, idx) => periods[idx] + " " + fmt.cr(v)).join(" · ")}`
+      investor: `The cash pile has been shrinking for three years, from ${fmt.amt(b.cash[n - 3])} to ${fmt.amt(last(b.cash))}. A growing company can spend cash on purpose — but you want to know whether that spend is building the business or plugging holes.`,
+      analyst: `Cash ${fmt.amt(b.cash[n - 3])} → ${fmt.amt(last(b.cash))}. Pair with FCF of ${fmt.amt(last(r).fcf)} and financing cash flow of ${fmt.amt(last(c.financing))}.`,
+      evidence: `Cash balances: ${b.cash.map((v, idx) => periods[idx] + " " + fmt.amt(v)).join(" · ")}`
     });
   }
 
@@ -167,9 +218,9 @@ function detectFlags(company, r) {
       id: "accrual",
       severity: "watch",
       title: "Reported profit is running ahead of cash from operations",
-      investor: `The profit-and-loss account says the company earned ${fmt.cr(last(i.netProfit))}, but the cash-flow statement shows only ${fmt.cr(last(c.operating))} coming in from the actual business. Earnings quality is weaker when profit outruns cash.`,
-      analyst: `OCF/PAT = ${(last(c.operating) / last(i.netProfit)).toFixed(2)}. Accrual gap ${fmt.cr(last(i.netProfit) - last(c.operating))}.`,
-      evidence: `PAT ${fmt.cr(last(i.netProfit))} · OCF ${fmt.cr(last(c.operating))}`
+      investor: `The profit-and-loss account says the company earned ${fmt.amt(last(i.netProfit))}, but the cash-flow statement shows only ${fmt.amt(last(c.operating))} coming in from the actual business. Earnings quality is weaker when profit outruns cash.`,
+      analyst: `OCF/PAT = ${last(i.netProfit) ? (last(c.operating) / last(i.netProfit)).toFixed(2) : "—"}. Accrual gap ${fmt.amt(last(i.netProfit) - last(c.operating))}.`,
+      evidence: `PAT ${fmt.amt(last(i.netProfit))} · OCF ${fmt.amt(last(c.operating))}`
     });
   }
 
@@ -236,7 +287,7 @@ function healthCards(company, r, mode) {
       delta: yoy(i.revenue),
       deltaKind: "pct",
       series: i.revenue,
-      investor: `Sales rose from ${fmt.cr(i.revenue[0])} to ${fmt.cr(last(i.revenue))} over ${y} years — about ${fmt.pct(revCagr)} a year.`,
+      investor: `Sales rose from ${fmt.amt(i.revenue[0])} to ${fmt.amt(last(i.revenue))} over ${y} years — about ${fmt.pct(revCagr)} a year.`,
       analyst: `Revenue CAGR ${fmt.span(periods)}: ${fmt.pct(revCagr, 1)}. Latest YoY ${fmt.pct(yoy(i.revenue), 1)}.`
     },
     {
@@ -245,7 +296,7 @@ function healthCards(company, r, mode) {
       delta: yoy(i.netProfit),
       deltaKind: "pct",
       series: i.netProfit,
-      investor: `Net profit moved from ${fmt.cr(i.netProfit[0])} to ${fmt.cr(last(i.netProfit))}. That is slower than sales, so the extra revenue is not falling to the bottom line at the same pace.`,
+      investor: `Net profit moved from ${fmt.amt(i.netProfit[0])} to ${fmt.amt(last(i.netProfit))}. That is slower than sales, so the extra revenue is not falling to the bottom line at the same pace.`,
       analyst: `PAT CAGR ${fmt.pct(patCagr, 1)} vs revenue CAGR ${fmt.pct(revCagr, 1)}. Spread ${fmt.pctPts((patCagr || 0) - (revCagr || 0))}.`
     },
     {
@@ -255,7 +306,7 @@ function healthCards(company, r, mode) {
       deltaKind: "pp",
       series: r.map((x) => x.netMargin * 100),
       isSpread: true,
-      investor: `Out of every ₹100 of sales, about ₹${(latest.netMargin * 100).toFixed(1)} is left as profit, versus ₹${(prior.netMargin * 100).toFixed(1)} at the start of the period.`,
+      investor: `Out of every ${fmt.sym()}100 of sales, about ${fmt.rupees(latest.netMargin == null ? null : latest.netMargin * 100)} is left as profit, versus ${fmt.rupees(prior.netMargin == null ? null : prior.netMargin * 100)} at the start of the period.`,
       analyst: `Gross ${fmt.pct(latest.grossMargin, 1)} · EBIT ${fmt.pct(latest.opMargin, 1)} · PAT ${fmt.pct(latest.netMargin, 1)}. EBIT margin ${fmt.pct(prior.opMargin, 1)} → ${fmt.pct(latest.opMargin, 1)}.`
     },
     {
@@ -265,8 +316,8 @@ function healthCards(company, r, mode) {
       deltaKind: "x",
       series: r.map((x) => x.currentRatio),
       isSpread: true,
-      investor: `The company now has ₹${latest.currentRatio.toFixed(2)} of current assets for every ₹1 of short-term obligations, compared with ₹${prior.currentRatio.toFixed(2)} previously.`,
-      analyst: `Current ${fmt.x(latest.currentRatio)} / quick ${fmt.x(latest.quickRatio)}. Δ current ratio ${ (latest.currentRatio - prior.currentRatio).toFixed(2) }x.`
+      investor: `The company now has ${fmt.rupees(latest.currentRatio)} of current assets for every ${fmt.sym()}1 of short-term obligations, compared with ${fmt.rupees(prior.currentRatio)} previously.`,
+      analyst: `Current ${fmt.x(latest.currentRatio)} / quick ${fmt.x(latest.quickRatio)}. Δ current ratio ${latest.currentRatio != null && prior.currentRatio != null ? (latest.currentRatio - prior.currentRatio).toFixed(2) + "x" : "—"}.`
     },
     {
       title: "Debt",
@@ -275,17 +326,17 @@ function healthCards(company, r, mode) {
       invertDelta: true,
       deltaKind: "x",
       series: b.totalDebt,
-      investor: `Borrowed money is ${fmt.x(latest.de)} the size of shareholders’ equity (it was ${fmt.x(prior.de)}). Interest cost is ${fmt.cr(last(i.interest))} a year.`,
-      analyst: `D/E ${fmt.x(prior.de)} → ${fmt.x(latest.de)}. Gross debt ${fmt.cr(b.totalDebt[0])} → ${fmt.cr(last(b.totalDebt))}. Interest cover ${fmt.x(latest.interestCover)}.`
+      investor: `Borrowed money is ${fmt.x(latest.de)} the size of shareholders’ equity (it was ${fmt.x(prior.de)}). Interest cost is ${fmt.amt(last(i.interest))} a year.`,
+      analyst: `D/E ${fmt.x(prior.de)} → ${fmt.x(latest.de)}. Gross debt ${fmt.amt(b.totalDebt[0])} → ${fmt.amt(last(b.totalDebt))}. Interest cover ${fmt.x(latest.interestCover)}.`
     },
     {
       title: "Cash flow",
-      value: fmt.cr(last(c.operating)),
+      value: fmt.amt(last(c.operating)),
       delta: yoy(c.operating),
       deltaKind: "pct",
       series: c.operating,
-      investor: `The business generated ${fmt.cr(last(c.operating))} of operating cash this year, versus ${fmt.cr(c.operating[0])} at the start of the window.`,
-      analyst: `OCF ${fmt.cr(last(c.operating))} · FCF ${fmt.cr(latest.fcf)} · OCF margin ${fmt.pct(latest.ocfMargin, 1)}.`
+      investor: `The business generated ${fmt.amt(last(c.operating))} of operating cash this year, versus ${fmt.amt(c.operating[0])} at the start of the window.`,
+      analyst: `OCF ${fmt.amt(last(c.operating))} · FCF ${fmt.amt(latest.fcf)} · OCF margin ${fmt.pct(latest.ocfMargin, 1)}.`
     },
     {
       title: "ROE / ROA",
@@ -295,16 +346,16 @@ function healthCards(company, r, mode) {
       series: r.map((x) => x.roe * 100),
       isSpread: true,
       investor: `Shareholders’ capital earned about ${fmt.pct(latest.roe)} this year (ROE). Using all assets, the company earned ${fmt.pct(latest.roa)} (ROA).`,
-      analyst: `ROE ${fmt.pct(latest.roe, 1)} · ROA ${fmt.pct(latest.roa, 1)}. DuPont-ish: margin ${fmt.pct(latest.netMargin, 1)} × asset turn ${(last(i.revenue) / last(b.totalAssets)).toFixed(2)} × leverage ${(last(b.totalAssets) / last(b.equity)).toFixed(2)}.`
+      analyst: `ROE ${fmt.pct(latest.roe, 1)} · ROA ${fmt.pct(latest.roa, 1)}. DuPont-ish: margin ${fmt.pct(latest.netMargin, 1)} × asset turn ${last(b.totalAssets) ? (last(i.revenue) / last(b.totalAssets)).toFixed(2) : "—"} × leverage ${last(b.equity) ? (last(b.totalAssets) / last(b.equity)).toFixed(2) : "—"}.`
     },
     {
       title: "Working capital",
-      value: fmt.cr(latest.wc),
+      value: fmt.amt(latest.wc),
       delta: (latest.wc - prior.wc) / Math.max(Math.abs(prior.wc), 1),
       deltaKind: "pct",
       series: r.map((x) => x.wc),
-      investor: `After paying near-term bills with near-term assets, ${fmt.cr(latest.wc)} is left as working capital, versus ${fmt.cr(prior.wc)} earlier.`,
-      analyst: `WC ${fmt.cr(prior.wc)} → ${fmt.cr(latest.wc)}. Receivables ${fmt.cr(last(b.receivables))} · inventory ${fmt.cr(last(b.inventory))} · current liabilities ${fmt.cr(last(b.currentLiabilities))}.`
+      investor: `After paying near-term bills with near-term assets, ${fmt.amt(latest.wc)} is left as working capital, versus ${fmt.amt(prior.wc)} earlier.`,
+      analyst: `WC ${fmt.amt(prior.wc)} → ${fmt.amt(latest.wc)}. Receivables ${fmt.amt(last(b.receivables))} · inventory ${fmt.amt(last(b.inventory))} · current liabilities ${fmt.amt(last(b.currentLiabilities))}.`
     }
   ];
 
@@ -328,16 +379,16 @@ function trendNarratives(company, r, mode) {
     {
       title: "Earnings versus cash",
       investor: last(c.operating) < c.operating[0]
-        ? `Profit is still positive, but cash from the business has moved the other way — ${fmt.cr(c.operating[0])} down to ${fmt.cr(last(c.operating))}. Treat the profit number as a claim; treat cash as the receipt.`
-        : `Cash from operations tracked profits more closely, finishing at ${fmt.cr(last(c.operating))} against net profit of ${fmt.cr(last(i.netProfit))}. That is a healthier pairing.`,
-      analyst: `OCF path: ${c.operating.map((v, idx) => periods[idx] + " " + fmt.cr(v)).join(", ")}. OCF/PAT ${(last(c.operating) / last(i.netProfit)).toFixed(2)}.`
+        ? `Profit is still positive, but cash from the business has moved the other way — ${fmt.amt(c.operating[0])} down to ${fmt.amt(last(c.operating))}. Treat the profit number as a claim; treat cash as the receipt.`
+        : `Cash from operations tracked profits more closely, finishing at ${fmt.amt(last(c.operating))} against net profit of ${fmt.amt(last(i.netProfit))}. That is a healthier pairing.`,
+      analyst: `OCF path: ${c.operating.map((v, idx) => periods[idx] + " " + fmt.amt(v)).join(", ")}. OCF/PAT ${last(i.netProfit) ? (last(c.operating) / last(i.netProfit)).toFixed(2) : "—"}.`
     },
     {
       title: "Balance-sheet strain",
       investor: last(r).de > r[0].de
         ? `Leverage rose as the company funded growth. Debt is now ${fmt.x(last(r).de)} equity, and the interest bill is heavier. Growth that needs a larger loan book deserves a harder look at returns on that extra capital.`
         : `The balance sheet got lighter: debt/equity moved from ${fmt.x(r[0].de)} to ${fmt.x(last(r).de)}. That usually means more room to absorb a bad year.`,
-      analyst: `D/E ${fmt.x(r[0].de)} → ${fmt.x(last(r).de)}; interest cover ${fmt.x(r[0].interestCover)} → ${fmt.x(last(r).interestCover)}; FCF ${fmt.cr(last(r).fcf)}.`
+      analyst: `D/E ${fmt.x(r[0].de)} → ${fmt.x(last(r).de)}; interest cover ${fmt.x(r[0].interestCover)} → ${fmt.x(last(r).interestCover)}; FCF ${fmt.amt(last(r).fcf)}.`
     }
   ];
   return items.map((x) => ({ title: x.title, body: mode === "analyst" ? x.analyst : x.investor }));
@@ -422,8 +473,8 @@ function briefing(company, score, r, flags, mode) {
   const label = company.ticker && company.ticker !== "N/A" ? company.ticker : company.name;
   const headlineAnalyst = `${label} health ${score.total}/100 (${score.tone}). Revenue CAGR ${fmt.pct(revCagr, 1)}, PAT CAGR ${fmt.pct(patCagr, 1)}, ${high} high-severity screen${high === 1 ? "" : "s"}.`;
 
-  const bodyInvestor = `Over the last ${y} years, sales grew about ${fmt.pct(revCagr)} a year, to ${fmt.cr(last(company.income.revenue))}. Net profit grew closer to ${fmt.pct(patCagr)} a year. Liquidity is now ${fmt.x(last(r).currentRatio)} current assets per rupee of short-term dues, versus ${fmt.x(r[0].currentRatio)} at the start. ${high ? high + " alert" + (high === 1 ? "" : "s") + " deserve a closer look before you treat the growth as unqualified good news." : "Nothing in the usual mismatch checks stood out as a high alert."}`;
-  const bodyAnalyst = `Latest PAT margin ${fmt.share(last(r).netMargin, 1)}, OCF margin ${fmt.share(last(r).ocfMargin, 1)}, D/E ${fmt.x(last(r).de)}, ROE ${fmt.share(last(r).roe, 1)}. Working capital ${fmt.cr(last(r).wc)}. Score drivers: ${score.parts.map((p) => p.key + " " + p.score).join(" · ")}.`;
+  const bodyInvestor = `Over the last ${y} years, sales grew about ${fmt.pct(revCagr)} a year, to ${fmt.amt(last(company.income.revenue))}. Net profit grew closer to ${fmt.pct(patCagr)} a year. Liquidity is now ${fmt.x(last(r).currentRatio)} current assets per rupee of short-term dues, versus ${fmt.x(r[0].currentRatio)} at the start. ${high ? high + " alert" + (high === 1 ? "" : "s") + " deserve a closer look before you treat the growth as unqualified good news." : "Nothing in the usual mismatch checks stood out as a high alert."}`;
+  const bodyAnalyst = `Latest PAT margin ${fmt.share(last(r).netMargin, 1)}, OCF margin ${fmt.share(last(r).ocfMargin, 1)}, D/E ${fmt.x(last(r).de)}, ROE ${fmt.share(last(r).roe, 1)}. Working capital ${fmt.amt(last(r).wc)}. Score drivers: ${score.parts.map((p) => p.key + " " + p.score).join(" · ")}.`;
 
   return {
     headline: mode === "analyst" ? headlineAnalyst : headlineInvestor,
@@ -487,6 +538,7 @@ function statementTables(company, r) {
 }
 
 function analyze(company, mode) {
+  fmt.setUnits(company.currency, company.unit);
   const industry = INDUSTRIES[company.industry] || INDUSTRIES.General;
   const r = ratiosFor(company);
   const flags = detectFlags(company, r);
@@ -531,8 +583,11 @@ function parseCsv(text) {
   const num = (row, name, fallback = 0) => {
     const i = idx(name);
     if (i < 0 || row[i] === "" || row[i] == null) return fallback;
-    const v = Number(String(row[i]).replace(/[₹,\s]/g, ""));
-    return isFinite(v) ? v : fallback;
+    const raw = String(row[i]).trim();
+    const negative = /^\(.*\)$/.test(raw);
+    const v = Number(raw.replace(/[()]/g, "").replace(/[₹$€£¥,\s]/g, ""));
+    if (!isFinite(v)) return fallback;
+    return negative ? -v : v;
   };
   const str = (row, name, fallback) => {
     const i = idx(name);
@@ -544,8 +599,8 @@ function parseCsv(text) {
     name: str(first, "company", "Uploaded company"),
     ticker: str(first, "ticker", "N/A"),
     industry: str(first, "industry", "General"),
-    currency: "INR",
-    unit: "crore",
+    currency: str(first, "currency", "INR").toUpperCase(),
+    unit: str(first, "unit", "crore").toLowerCase(),
     periods: [],
     source: "Uploaded CSV",
     income: { revenue: [], cogs: [], operatingProfit: [], netProfit: [], interest: [] },
@@ -589,6 +644,8 @@ function parseJsonFile(text) {
   }
   raw.industry = INDUSTRIES[raw.industry] ? raw.industry : "General";
   raw.ticker = raw.ticker || "N/A";
+  raw.currency = String(raw.currency || "INR").toUpperCase();
+  raw.unit = String(raw.unit || "crore").toLowerCase();
   raw.source = raw.source || "Uploaded JSON";
   return raw;
 }

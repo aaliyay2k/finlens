@@ -110,7 +110,7 @@
         plugins: { legend: { display: false } },
         scales: {
           y: {
-            ticks: { callback: (v) => "₹" + v, color: PALETTE.tick },
+            ticks: { callback: (v) => fmt.sym() + v, color: PALETTE.tick },
             grid: { color: PALETTE.grid },
             border: { color: PALETTE.grid }
           },
@@ -180,7 +180,7 @@
   function cellVal(row, v) {
     if (row.pct) return fmt.share(v, 1);
     if (row.x) return fmt.x(v);
-    return fmt.cr(v);
+    return fmt.amt(v);
   }
 
   function renderStmt(report, which) {
@@ -209,7 +209,7 @@
       c.ticker && c.ticker !== "N/A" ? c.ticker : null,
       INDUSTRIES[c.industry] ? INDUSTRIES[c.industry].label : c.industry,
       fmt.span(c.periods),
-      "figures in ₹ Cr",
+      fmt.unitNote(),
       c.source
     ].filter(Boolean);
     document.getElementById("app-meta").textContent = meta.join(" · ");
@@ -244,9 +244,13 @@
         i += 1;
         setTimeout(tick, 420);
       } else {
-        state.company = company;
-        show("app");
-        render(analyze(company, state.mode), true);
+        try {
+          state.company = company;
+          show("app");
+          render(analyze(company, state.mode), true);
+        } catch (err) {
+          uploadError(err.message || "The statements were read, but the report could not be built from those figures.");
+        }
       }
     };
     setTimeout(tick, 180);
@@ -282,7 +286,7 @@
       const company = name.endsWith(".json") ? parseJsonFile(text) : parseCsv(text);
       runExtract(company, `Reading ${file.name}`);
     } catch (err) {
-      uploadError(err.message || "Could not read that file. Use the CSV template, or open a prepared company below.");
+      uploadError(err.message || "Could not read that file. Use the CSV template, or try a PDF with readable statement tables.");
     }
   }
 
@@ -309,9 +313,6 @@
     if (file) handleFile(file);
   });
 
-  document.querySelectorAll("[data-demo]").forEach((btn) => {
-    btn.addEventListener("click", () => runExtract(DEMOS[btn.dataset.demo], `Opening ${DEMOS[btn.dataset.demo].name}`));
-  });
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
   });
@@ -334,14 +335,9 @@
   window.FinLens = {
     getReport: () => state.report,
     getMode: () => state.mode,
-    setMode,
-    openDemo: (key) => { if (DEMOS[key]) runExtract(DEMOS[key], `Opening ${DEMOS[key].name}`); }
+    setMode
   };
 
   const params = new URLSearchParams(location.search);
   if (params.get("mode") === "analyst") setMode("analyst");
-  const demoKey = params.get("demo");
-  if (demoKey && DEMOS[demoKey]) {
-    runExtract(DEMOS[demoKey], `Opening ${DEMOS[demoKey].name}`);
-  }
 })();

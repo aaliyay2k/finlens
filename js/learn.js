@@ -10,7 +10,7 @@ const GLOSSARY = {
     analogy: "If you ran a tea stall, this is every rupee customers handed you all year — not what you kept.",
     watch: "Revenue can rise while profit and cash fall. Growth only counts if it survives the journey down the statement.",
     exam: "Recognised when control of the goods or service passes to the customer, not when cash arrives. That gap is why receivables exist.",
-    value: (r) => `${r.company.name} reported ${fmt.cr(last(r.company.income.revenue))} in ${last(r.company.periods)}, up from ${fmt.cr(r.company.income.revenue[0])} in ${r.company.periods[0]}.`
+    value: (r) => `${r.company.name} reported ${fmt.amt(last(r.company.income.revenue))} in ${last(r.company.periods)}, up from ${fmt.amt(r.company.income.revenue[0])} in ${r.company.periods[0]}.`
   },
   cogs: {
     term: "Cost of goods sold (COGS)",
@@ -23,7 +23,7 @@ const GLOSSARY = {
     exam: "Only costs tied to production belong here. Office salaries and marketing sit lower down as operating expenses.",
     value: (r) => {
       const rev = last(r.company.income.revenue), c = last(r.company.income.cogs);
-      return `COGS is ${fmt.cr(c)}, which is ${pctOf(c / rev, 1)} of revenue — so ${pctOf(1 - c / rev, 1)} is left as gross profit.`;
+      return `COGS is ${fmt.amt(c)}, which is ${pctOf(c / rev, 1)} of revenue — so ${pctOf(1 - c / rev, 1)} is left as gross profit.`;
     }
   },
   "gross-profit": {
@@ -35,7 +35,7 @@ const GLOSSARY = {
     analogy: "Sold ₹100 of tea, spent ₹60 on milk and leaves, so ₹40 is left to pay rent, staff and yourself.",
     watch: "A shrinking gross margin usually means pricing pressure or costlier inputs — and it squeezes every line below it.",
     exam: "Gross margin is the purest read on pricing power because it excludes overheads and financing choices.",
-    value: (r) => `Gross profit is ${fmt.cr(last(r.company.income.revenue) - last(r.company.income.cogs))}, a gross margin of ${pctOf(last(r.ratios).grossMargin, 1)} (it was ${pctOf(r.ratios[0].grossMargin, 1)} at the start).`
+    value: (r) => `Gross profit is ${fmt.amt(last(r.company.income.revenue) - last(r.company.income.cogs))}, a gross margin of ${pctOf(last(r.ratios).grossMargin, 1)} (it was ${pctOf(r.ratios[0].grossMargin, 1)} at the start).`
   },
   "operating-profit": {
     term: "Operating profit (EBIT)",
@@ -46,7 +46,7 @@ const GLOSSARY = {
     analogy: "What the tea stall earned from selling tea, ignoring the loan you took to buy the cart and ignoring tax.",
     watch: "This is the fairest line for comparing two companies, because it strips out how much each one borrowed.",
     exam: "EBIT is the numerator in interest cover and in return on capital employed. Know it cold.",
-    value: (r) => `Operating profit is ${fmt.cr(last(r.company.income.operatingProfit))} — an EBIT margin of ${pctOf(last(r.ratios).opMargin, 1)} versus ${pctOf(r.ratios[0].opMargin, 1)} earlier.`
+    value: (r) => `Operating profit is ${fmt.amt(last(r.company.income.operatingProfit))} — an EBIT margin of ${pctOf(last(r.ratios).opMargin, 1)} versus ${pctOf(r.ratios[0].opMargin, 1)} earlier.`
   },
   interest: {
     term: "Interest (finance cost)",
@@ -57,7 +57,7 @@ const GLOSSARY = {
     analogy: "The EMI's interest portion on the loan for your cart. It's owed whether or not you had a good year.",
     watch: "Interest is a fixed obligation. When it climbs while operating profit stalls, a bad year turns dangerous quickly.",
     exam: "Interest sits below EBIT because it reflects financing decisions, not operating performance.",
-    value: (r) => `Interest is ${fmt.cr(last(r.company.income.interest))} a year, and operating profit covers it ${fmt.x(last(r.ratios).interestCover)} over (it was ${fmt.x(r.ratios[0].interestCover)}).`
+    value: (r) => `Interest is ${fmt.amt(last(r.company.income.interest))} a year, and operating profit covers it ${fmt.x(last(r.ratios).interestCover)} over (it was ${fmt.x(r.ratios[0].interestCover)}).`
   },
   "net-profit": {
     term: "Net profit (PAT)",
@@ -68,7 +68,7 @@ const GLOSSARY = {
     analogy: "The money you can actually take home from the tea stall after paying everyone, including the bank and the government.",
     watch: "Profit is an opinion until cash confirms it. Always read net profit next to operating cash flow.",
     exam: "PAT drives EPS and ROE. But it includes one-off items, so check whether this year's number repeats.",
-    value: (r) => `Net profit is ${fmt.cr(last(r.company.income.netProfit))}, a net margin of ${pctOf(last(r.ratios).netMargin, 1)}. Operating cash flow the same year was ${fmt.cr(last(r.company.cashflow.operating))}.`
+    value: (r) => `Net profit is ${fmt.amt(last(r.company.income.netProfit))}, a net margin of ${pctOf(last(r.ratios).netMargin, 1)}. Operating cash flow the same year was ${fmt.amt(last(r.company.cashflow.operating))}.`
   },
   cash: {
     term: "Cash and equivalents",
@@ -79,7 +79,7 @@ const GLOSSARY = {
     analogy: "The balance in your wallet and bank account right now.",
     watch: "Falling cash isn't automatically bad — it may be funding a new plant. Check the cash flow statement to see where it went.",
     exam: "Cash is a stock (a point in time); cash flow is a flow (over a period). Exams love that distinction.",
-    value: (r) => `Cash stands at ${fmt.cr(last(r.company.balance.cash))}, from ${fmt.cr(r.company.balance.cash[0])} at the start of the window.`
+    value: (r) => `Cash stands at ${fmt.amt(last(r.company.balance.cash))}, from ${fmt.amt(r.company.balance.cash[0])} at the start of the window.`
   },
   receivables: {
     term: "Trade receivables (debtors)",
@@ -92,7 +92,7 @@ const GLOSSARY = {
     exam: "Rising receivable days with rising revenue is the classic revenue-quality red flag examiners expect you to spot.",
     value: (r) => {
       const rec = last(r.company.balance.receivables), rev = last(r.company.income.revenue);
-      return `Receivables are ${fmt.cr(rec)} — about ${Math.round((rec / rev) * 365)} days of sales, versus ${Math.round((r.company.balance.receivables[0] / r.company.income.revenue[0]) * 365)} days earlier.`;
+      return `Receivables are ${fmt.amt(rec)} — about ${Math.round((rec / rev) * 365)} days of sales, versus ${Math.round((r.company.balance.receivables[0] / r.company.income.revenue[0]) * 365)} days earlier.`;
     }
   },
   inventory: {
@@ -106,7 +106,7 @@ const GLOSSARY = {
     exam: "Inventory is excluded from the quick ratio precisely because it can be slow or costly to convert into cash.",
     value: (r) => {
       const inv = last(r.company.balance.inventory), cogs = last(r.company.income.cogs);
-      return `Inventory is ${fmt.cr(inv)} — roughly ${Math.round((inv / cogs) * 365)} days of cost of sales.`;
+      return `Inventory is ${fmt.amt(inv)} — roughly ${Math.round((inv / cogs) * 365)} days of cost of sales.`;
     }
   },
   "current-assets": {
@@ -118,7 +118,7 @@ const GLOSSARY = {
     analogy: "Your wallet, the money friends owe you this month, and goods you'll sell soon.",
     watch: "Compare this against current liabilities. That comparison is what liquidity means.",
     exam: "The one-year rule is what makes an asset 'current'. Anything longer is non-current.",
-    value: (r) => `Current assets total ${fmt.cr(last(r.company.balance.currentAssets))} against ${fmt.cr(last(r.company.balance.currentLiabilities))} of current liabilities.`
+    value: (r) => `Current assets total ${fmt.amt(last(r.company.balance.currentAssets))} against ${fmt.amt(last(r.company.balance.currentLiabilities))} of current liabilities.`
   },
   "total-assets": {
     term: "Total assets",
@@ -129,7 +129,7 @@ const GLOSSARY = {
     analogy: "Your cart, your stock, and your cash added together.",
     watch: "Assets growing much faster than revenue means each rupee invested is producing less. Watch asset turnover.",
     exam: "Assets = Equity + Liabilities. That identity is why it's called a balance sheet.",
-    value: (r) => `Total assets are ${fmt.cr(last(r.company.balance.totalAssets))}, generating ${fmt.cr(last(r.company.income.revenue))} of revenue — an asset turnover of ${(last(r.company.income.revenue) / last(r.company.balance.totalAssets)).toFixed(2)}x.`
+    value: (r) => `Total assets are ${fmt.amt(last(r.company.balance.totalAssets))}, generating ${fmt.amt(last(r.company.income.revenue))} of revenue — an asset turnover of ${(last(r.company.income.revenue) / last(r.company.balance.totalAssets)).toFixed(2)}x.`
   },
   "current-liabilities": {
     term: "Current liabilities",
@@ -140,7 +140,7 @@ const GLOSSARY = {
     analogy: "The rent, the supplier's bill and the credit card payment all due this month.",
     watch: "When these grow faster than current assets, the safety margin on near-term payments thins out.",
     exam: "Stretching payables flatters cash flow temporarily. Look at payable days before praising a cash improvement.",
-    value: (r) => `Current liabilities are ${fmt.cr(last(r.company.balance.currentLiabilities))}, up from ${fmt.cr(r.company.balance.currentLiabilities[0])}.`
+    value: (r) => `Current liabilities are ${fmt.amt(last(r.company.balance.currentLiabilities))}, up from ${fmt.amt(r.company.balance.currentLiabilities[0])}.`
   },
   "total-debt": {
     term: "Total debt (borrowings)",
@@ -151,7 +151,7 @@ const GLOSSARY = {
     analogy: "Every loan against your cart, added up.",
     watch: "Debt itself isn't bad — it's cheap fuel for growth. It becomes bad when profits don't grow with it.",
     exam: "Distinguish gross debt from net debt (gross debt − cash). Both appear in exam ratios.",
-    value: (r) => `Total debt is ${fmt.cr(last(r.company.balance.totalDebt))} versus ${fmt.cr(r.company.balance.totalDebt[0])} earlier. Net of cash, that's ${fmt.cr(last(r.company.balance.totalDebt) - last(r.company.balance.cash))}.`
+    value: (r) => `Total debt is ${fmt.amt(last(r.company.balance.totalDebt))} versus ${fmt.amt(r.company.balance.totalDebt[0])} earlier. Net of cash, that's ${fmt.amt(last(r.company.balance.totalDebt) - last(r.company.balance.cash))}.`
   },
   equity: {
     term: "Shareholders' equity",
@@ -168,7 +168,7 @@ const GLOSSARY = {
     exam: "It's called a residual claim: shareholders are paid last, after every lender. That's precisely why they demand a higher return — and why ROE is measured against this number.",
     value: (r) => {
       const eq = last(r.company.balance.equity);
-      return `Equity is ${fmt.cr(eq)} (from ${fmt.cr(r.company.balance.equity[0])}). Against total assets of ${fmt.cr(last(r.company.balance.totalAssets))}, owners fund ${pctOf(eq / last(r.company.balance.totalAssets), 0)} of the business and lenders the rest. Net profit of ${fmt.cr(last(r.company.income.netProfit))} on that equity is an ROE of ${pctOf(last(r.ratios).roe, 1)}.`;
+      return `Equity is ${fmt.amt(eq)} (from ${fmt.amt(r.company.balance.equity[0])}). Against total assets of ${fmt.amt(last(r.company.balance.totalAssets))}, owners fund ${pctOf(eq / last(r.company.balance.totalAssets), 0)} of the business and lenders the rest. Net profit of ${fmt.amt(last(r.company.income.netProfit))} on that equity is an ROE of ${pctOf(last(r.ratios).roe, 1)}.`;
     }
   },
   ocf: {
@@ -182,7 +182,7 @@ const GLOSSARY = {
     exam: "Profit is an accounting result; OCF is a cash result. Comparing them (OCF ÷ PAT) is the standard earnings-quality test.",
     value: (r) => {
       const ocf = last(r.company.cashflow.operating), pat = last(r.company.income.netProfit);
-      return `OCF is ${fmt.cr(ocf)} against net profit of ${fmt.cr(pat)} — a conversion of ${(ocf / pat).toFixed(2)}x. It was ${fmt.cr(r.company.cashflow.operating[0])} at the start of the window.`;
+      return `OCF is ${fmt.amt(ocf)} against net profit of ${fmt.amt(pat)} — a conversion of ${(ocf / pat).toFixed(2)}x. It was ${fmt.amt(r.company.cashflow.operating[0])} at the start of the window.`;
     }
   },
   icf: {
@@ -194,7 +194,7 @@ const GLOSSARY = {
     analogy: "Buying a second tea cart. Money leaves now so more can come in later.",
     watch: "Negative investing cash flow is normal and often healthy. The question is whether that spending later shows up as revenue.",
     exam: "Heavy capex funded by debt rather than operating cash is a sustainability question worth flagging.",
-    value: (r) => `Investing cash flow is ${fmt.cr(last(r.company.cashflow.investing))}, with capital expenditure of ${fmt.cr(last(r.company.cashflow.capex))}.`
+    value: (r) => `Investing cash flow is ${fmt.amt(last(r.company.cashflow.investing))}, with capital expenditure of ${fmt.amt(last(r.company.cashflow.capex))}.`
   },
   "fcf-fin": {
     term: "Financing cash flow",
@@ -205,7 +205,7 @@ const GLOSSARY = {
     analogy: "Taking a fresh loan for the cart (cash in) or paying an instalment (cash out).",
     watch: "If operating cash is falling while financing cash is positive, the business is increasingly running on borrowed money.",
     exam: "Read the three sections together. The pattern across them tells the story, not any single one.",
-    value: (r) => `Financing cash flow is ${fmt.cr(last(r.company.cashflow.financing))}, while operating cash flow is ${fmt.cr(last(r.company.cashflow.operating))}.`
+    value: (r) => `Financing cash flow is ${fmt.amt(last(r.company.cashflow.financing))}, while operating cash flow is ${fmt.amt(last(r.company.cashflow.operating))}.`
   },
   capex: {
     term: "Capital expenditure (capex)",
@@ -216,7 +216,7 @@ const GLOSSARY = {
     analogy: "Buying the cart itself, not the milk you use daily.",
     watch: "Capex should eventually raise revenue or margins. If spending rises for years with no payoff, ask why.",
     exam: "Capex is capitalised on the balance sheet and expensed slowly as depreciation — that's why it hits cash flow before it hits profit.",
-    value: (r) => `Capex is ${fmt.cr(last(r.company.cashflow.capex))} — that's ${pctOf(last(r.company.cashflow.capex) / last(r.company.income.revenue), 1)} of revenue.`
+    value: (r) => `Capex is ${fmt.amt(last(r.company.cashflow.capex))} — that's ${pctOf(last(r.company.cashflow.capex) / last(r.company.income.revenue), 1)} of revenue.`
   },
   fcf: {
     term: "Free cash flow (FCF)",
@@ -227,7 +227,7 @@ const GLOSSARY = {
     analogy: "What's in the tin box after restocking milk and setting aside money to repair the cart.",
     watch: "Negative FCF for several years means growth is being funded from outside — usually debt.",
     exam: "FCF is the basis of valuation models, because dividends and debt repayment can only come from real surplus cash.",
-    value: (r) => `Free cash flow is ${fmt.cr(last(r.ratios).fcf)} — operating cash of ${fmt.cr(last(r.company.cashflow.operating))} minus capex of ${fmt.cr(last(r.company.cashflow.capex))}.`
+    value: (r) => `Free cash flow is ${fmt.amt(last(r.ratios).fcf)} — operating cash of ${fmt.amt(last(r.company.cashflow.operating))} minus capex of ${fmt.amt(last(r.company.cashflow.capex))}.`
   },
   "working-capital": {
     term: "Working capital",
@@ -238,7 +238,7 @@ const GLOSSARY = {
     analogy: "The float you need in the tin box to keep the stall open, before any profit.",
     watch: "Growth eats working capital: more sales means more stock and more receivables. That's why fast growth can starve a company of cash.",
     exam: "An increase in working capital is a cash outflow in the cash flow statement. Get the sign right.",
-    value: (r) => `Working capital is ${fmt.cr(last(r.ratios).wc)}, versus ${fmt.cr(r.ratios[0].wc)} at the start.`
+    value: (r) => `Working capital is ${fmt.amt(last(r.ratios).wc)}, versus ${fmt.amt(r.ratios[0].wc)} at the start.`
   },
   "current-ratio": {
     term: "Current ratio",
@@ -249,7 +249,7 @@ const GLOSSARY = {
     analogy: "You owe ₹1,000 this month and hold ₹1,500 you can access. Your current ratio is 1.5.",
     watch: "Around 1.5 is comfortable for most industries. Below 1 means near-term dues exceed near-term resources.",
     exam: "A very high ratio isn't automatically good — it can mean idle cash or bloated inventory.",
-    value: (r) => `The current ratio is ${fmt.x(last(r.ratios).currentRatio)} — ₹${last(r.ratios).currentRatio.toFixed(2)} of current assets per ₹1 of short-term dues, down from ₹${r.ratios[0].currentRatio.toFixed(2)}. The industry average is ${fmt.x(r.industry.currentRatio)}.`
+    value: (r) => `The current ratio is ${fmt.x(last(r.ratios).currentRatio)} — ${fmt.sym()}${last(r.ratios).currentRatio.toFixed(2)} of current assets per ${fmt.sym()}1 of short-term dues, down from ${fmt.sym()}${r.ratios[0].currentRatio.toFixed(2)}. The industry average is ${fmt.x(r.industry.currentRatio)}.`
   },
   "quick-ratio": {
     term: "Quick ratio (acid test)",
@@ -260,7 +260,7 @@ const GLOSSARY = {
     analogy: "Counting only your cash and what people owe you — not the goods still on the shelf.",
     watch: "A big gap between current and quick ratio tells you liquidity depends heavily on selling stock.",
     exam: "Also called the acid test. Know both names and why inventory is excluded.",
-    value: (r) => `The quick ratio is ${fmt.x(last(r.ratios).quickRatio)} against a current ratio of ${fmt.x(last(r.ratios).currentRatio)} — the difference is inventory of ${fmt.cr(last(r.company.balance.inventory))}.`
+    value: (r) => `The quick ratio is ${fmt.x(last(r.ratios).quickRatio)} against a current ratio of ${fmt.x(last(r.ratios).currentRatio)} — the difference is inventory of ${fmt.amt(last(r.company.balance.inventory))}.`
   },
   "debt-equity": {
     term: "Debt-to-equity (D/E)",
@@ -282,7 +282,7 @@ const GLOSSARY = {
     analogy: "You earn ₹50,000 a month and the loan interest is ₹10,000, so you cover it 5 times over.",
     watch: "Above about 3x is generally comfortable. Below 1.5x, a single weak year can mean trouble paying lenders.",
     exam: "This is the affordability test for debt, where D/E is only the size test. Examiners want both.",
-    value: (r) => `Interest cover is ${fmt.x(last(r.ratios).interestCover)}, down from ${fmt.x(r.ratios[0].interestCover)} — operating profit of ${fmt.cr(last(r.company.income.operatingProfit))} against interest of ${fmt.cr(last(r.company.income.interest))}.`
+    value: (r) => `Interest cover is ${fmt.x(last(r.ratios).interestCover)}, down from ${fmt.x(r.ratios[0].interestCover)} — operating profit of ${fmt.amt(last(r.company.income.operatingProfit))} against interest of ${fmt.amt(last(r.company.income.interest))}.`
   },
   "gross-margin": {
     term: "Gross margin",
@@ -472,27 +472,27 @@ function guidedReading(report) {
         {
           step: "Start at the top line",
           term: "revenue",
-          body: `Revenue is ${fmt.cr(last(c.income.revenue))}. That's everything sold in ${p}. Over ${y} years it grew about ${fmt.pct(cagr(c.income.revenue[0], last(c.income.revenue), y))} a year. Note the number, then stop admiring it — nothing here is profit yet.`
+          body: `Revenue is ${fmt.amt(last(c.income.revenue))}. That's everything sold in ${p}. Over ${y} years it grew about ${fmt.pct(cagr(c.income.revenue[0], last(c.income.revenue), y))} a year. Note the number, then stop admiring it — nothing here is profit yet.`
         },
         {
           step: "Subtract the direct cost of making it",
           term: "cogs",
-          body: `COGS of ${fmt.cr(last(c.income.cogs))} leaves a gross profit of ${fmt.cr(last(c.income.revenue) - last(c.income.cogs))}, a gross margin of ${pctOf(latest.grossMargin, 1)}. Ask: is this margin holding up? Here it moved from ${pctOf(r[0].grossMargin, 1)} to ${pctOf(latest.grossMargin, 1)}.`
+          body: `COGS of ${fmt.amt(last(c.income.cogs))} leaves a gross profit of ${fmt.amt(last(c.income.revenue) - last(c.income.cogs))}, a gross margin of ${pctOf(latest.grossMargin, 1)}. Ask: is this margin holding up? Here it moved from ${pctOf(r[0].grossMargin, 1)} to ${pctOf(latest.grossMargin, 1)}.`
         },
         {
           step: "Take out the cost of running the business",
           term: "operating-profit",
-          body: `Operating profit is ${fmt.cr(last(c.income.operatingProfit))}, an EBIT margin of ${pctOf(latest.opMargin, 1)}. This is the honest measure of the business itself, before any effect of borrowing or tax.`
+          body: `Operating profit is ${fmt.amt(last(c.income.operatingProfit))}, an EBIT margin of ${pctOf(latest.opMargin, 1)}. This is the honest measure of the business itself, before any effect of borrowing or tax.`
         },
         {
           step: "Pay the lenders",
           term: "interest",
-          body: `Interest of ${fmt.cr(last(c.income.interest))} is deducted next. Operating profit covers it ${fmt.x(latest.interestCover)} over. Under about 1.5x, lenders start getting nervous.`
+          body: `Interest of ${fmt.amt(last(c.income.interest))} is deducted next. Operating profit covers it ${fmt.x(latest.interestCover)} over. Under about 1.5x, lenders start getting nervous.`
         },
         {
           step: "What's left belongs to owners",
           term: "net-profit",
-          body: `Net profit is ${fmt.cr(last(c.income.netProfit))} — a net margin of ${pctOf(latest.netMargin, 1)}. Now compare the two growth rates: revenue grew ${fmt.pct(cagr(c.income.revenue[0], last(c.income.revenue), y))} a year, profit ${fmt.pct(cagr(c.income.netProfit[0], last(c.income.netProfit), y))}. When those diverge, the reason is always somewhere in the lines above.`
+          body: `Net profit is ${fmt.amt(last(c.income.netProfit))} — a net margin of ${pctOf(latest.netMargin, 1)}. Now compare the two growth rates: revenue grew ${fmt.pct(cagr(c.income.revenue[0], last(c.income.revenue), y))} a year, profit ${fmt.pct(cagr(c.income.netProfit[0], last(c.income.netProfit), y))}. When those diverge, the reason is always somewhere in the lines above.`
         }
       ]
     },
@@ -503,22 +503,22 @@ function guidedReading(report) {
         {
           step: "See what the company owns",
           term: "total-assets",
-          body: `Total assets are ${fmt.cr(last(c.balance.totalAssets))}. Of that, ${fmt.cr(last(c.balance.currentAssets))} is current — expected to become cash within a year — and the rest is long-lived things like plant and machinery.`
+          body: `Total assets are ${fmt.amt(last(c.balance.totalAssets))}. Of that, ${fmt.amt(last(c.balance.currentAssets))} is current — expected to become cash within a year — and the rest is long-lived things like plant and machinery.`
         },
         {
           step: "Look inside current assets",
           term: "receivables",
-          body: `Cash ${fmt.cr(last(c.balance.cash))}, receivables ${fmt.cr(last(c.balance.receivables))}, inventory ${fmt.cr(last(c.balance.inventory))}. Receivables are sales already booked but not yet collected — about ${Math.round((last(c.balance.receivables) / last(c.income.revenue)) * 365)} days of sales here. Rising days is a warning.`
+          body: `Cash ${fmt.amt(last(c.balance.cash))}, receivables ${fmt.amt(last(c.balance.receivables))}, inventory ${fmt.amt(last(c.balance.inventory))}. Receivables are sales already booked but not yet collected — about ${Math.round((last(c.balance.receivables) / last(c.income.revenue)) * 365)} days of sales here. Rising days is a warning.`
         },
         {
           step: "See what it owes soon",
           term: "current-liabilities",
-          body: `Current liabilities are ${fmt.cr(last(c.balance.currentLiabilities))}. Compare with current assets of ${fmt.cr(last(c.balance.currentAssets))}: that ratio is ${fmt.x(latest.currentRatio)}, meaning ₹${latest.currentRatio.toFixed(2)} available for every ₹1 due soon.`
+          body: `Current liabilities are ${fmt.amt(last(c.balance.currentLiabilities))}. Compare with current assets of ${fmt.amt(last(c.balance.currentAssets))}: that ratio is ${fmt.x(latest.currentRatio)}, meaning ${fmt.sym()}${latest.currentRatio.toFixed(2)} available for every ${fmt.sym()}1 due soon.`
         },
         {
           step: "Separate lenders from owners",
           term: "equity",
-          body: `Two groups funded these assets. Lenders provided debt of ${fmt.cr(last(c.balance.totalDebt))}. Owners hold equity of ${fmt.cr(last(c.balance.equity))} — the residual after every liability. Owners fund ${pctOf(last(c.balance.equity) / last(c.balance.totalAssets), 0)} of the business here.`
+          body: `Two groups funded these assets. Lenders provided debt of ${fmt.amt(last(c.balance.totalDebt))}. Owners hold equity of ${fmt.amt(last(c.balance.equity))} — the residual after every liability. Owners fund ${pctOf(last(c.balance.equity) / last(c.balance.totalAssets), 0)} of the business here.`
         },
         {
           step: "Judge the balance between them",
@@ -528,7 +528,7 @@ function guidedReading(report) {
         {
           step: "Finish with the cushion",
           term: "working-capital",
-          body: `Working capital — current assets minus current liabilities — is ${fmt.cr(latest.wc)}, from ${fmt.cr(r[0].wc)} earlier. This is the money locked into simply keeping operations running.`
+          body: `Working capital — current assets minus current liabilities — is ${fmt.amt(latest.wc)}, from ${fmt.amt(r[0].wc)} earlier. This is the money locked into simply keeping operations running.`
         }
       ]
     },
@@ -539,27 +539,27 @@ function guidedReading(report) {
         {
           step: "Operations: did the business generate cash?",
           term: "ocf",
-          body: `Operating cash flow is ${fmt.cr(last(c.cashflow.operating))} against net profit of ${fmt.cr(last(c.income.netProfit))} — a conversion of ${(last(c.cashflow.operating) / last(c.income.netProfit)).toFixed(2)}x. Healthy businesses convert most profit into cash. A gap means it's stuck in receivables or stock.`
+          body: `Operating cash flow is ${fmt.amt(last(c.cashflow.operating))} against net profit of ${fmt.amt(last(c.income.netProfit))} — a conversion of ${(last(c.cashflow.operating) / last(c.income.netProfit)).toFixed(2)}x. Healthy businesses convert most profit into cash. A gap means it's stuck in receivables or stock.`
         },
         {
           step: "Investing: what is it building?",
           term: "capex",
-          body: `Investing cash flow is ${fmt.cr(last(c.cashflow.investing))}, mostly capex of ${fmt.cr(last(c.cashflow.capex))}. Negative here is normal for a growing company — the test is whether it later shows up as revenue.`
+          body: `Investing cash flow is ${fmt.amt(last(c.cashflow.investing))}, mostly capex of ${fmt.amt(last(c.cashflow.capex))}. Negative here is normal for a growing company — the test is whether it later shows up as revenue.`
         },
         {
           step: "Financing: who is topping up the tank?",
           term: "fcf-fin",
-          body: `Financing cash flow is ${fmt.cr(last(c.cashflow.financing))}. ${last(c.cashflow.financing) > 0 ? "Positive means the company took in more from lenders and shareholders than it returned — worth pairing with the debt trend." : "Negative means it repaid lenders or paid shareholders out of its own generation."}`
+          body: `Financing cash flow is ${fmt.amt(last(c.cashflow.financing))}. ${last(c.cashflow.financing) > 0 ? "Positive means the company took in more from lenders and shareholders than it returned — worth pairing with the debt trend." : "Negative means it repaid lenders or paid shareholders out of its own generation."}`
         },
         {
           step: "Now compute the surplus",
           term: "fcf",
-          body: `Free cash flow is ${fmt.cr(latest.fcf)} — operating cash minus capex. This is what's genuinely available to repay debt or reward owners. ${latest.fcf < 0 ? "It's negative here, so growth is being funded from outside the business." : "It's positive, so the business is self-funding its asset needs."}`
+          body: `Free cash flow is ${fmt.amt(latest.fcf)} — operating cash minus capex. This is what's genuinely available to repay debt or reward owners. ${latest.fcf < 0 ? "It's negative here, so growth is being funded from outside the business." : "It's positive, so the business is self-funding its asset needs."}`
         },
         {
           step: "Read the pattern together",
           term: "ocf",
-          body: `Cash on the balance sheet went from ${fmt.cr(c.balance.cash[0])} to ${fmt.cr(last(c.balance.cash))}. Trace why: operations ${fmt.cr(last(c.cashflow.operating))}, investing ${fmt.cr(last(c.cashflow.investing))}, financing ${fmt.cr(last(c.cashflow.financing))}. That three-way pattern is the story examiners ask you to narrate.`
+          body: `Cash on the balance sheet went from ${fmt.amt(c.balance.cash[0])} to ${fmt.amt(last(c.balance.cash))}. Trace why: operations ${fmt.amt(last(c.cashflow.operating))}, investing ${fmt.amt(last(c.cashflow.investing))}, financing ${fmt.amt(last(c.cashflow.financing))}. That three-way pattern is the story examiners ask you to narrate.`
         }
       ]
     }

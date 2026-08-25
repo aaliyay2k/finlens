@@ -12,3 +12,6 @@ Desktop.ini
 # Logs / scratch
 *.log
 _scratch/
+_mpl.pdf
+_pdfcheck.js
+_mpldump.json

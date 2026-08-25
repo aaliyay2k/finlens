@@ -30,7 +30,7 @@ python -m http.server 8000
 # then open http://localhost:8000
 ```
 
-Handy URL parameters: `?demo=aurelia`, `?demo=sagar`, `?mode=analyst`.
+Handy URL parameter: `?mode=analyst`.
 
 ## Deploy it
 
@@ -71,7 +71,7 @@ Scanned PDFs contain images, not text, so nothing can be extracted from them —
 | --- | --- |
 | `index.html` | Markup for the landing, extraction and report views |
 | `css/styles.css` | Theme and layout |
-| `js/data.js` | Industry benchmarks and the two demo companies |
+| `js/data.js` | Industry benchmarks |
 | `js/engine.js` | Ratios, alert rules, scoring, peer maths, statement tables, file parsing |
 | `js/pdf.js` | PDF text extraction and statement table parsing |
 | `js/learn.js` | Term knowledge base and statement walkthroughs |
