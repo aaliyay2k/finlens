@@ -73,10 +73,10 @@ const FinLensChat = (() => {
   }
 
   const DEFAULT_CHIPS = [
+    { label: "Should I invest?", ask: "Should I invest in this company?" },
     { label: "How healthy is it?", ask: "How healthy is this company?" },
     { label: "What should worry me?", ask: "What should worry me?" },
-    { label: "Read the balance sheet with me", ask: "How do I read the balance sheet?" },
-    { label: "Show me every term", ask: "glossary" }
+    { label: "Read the balance sheet with me", ask: "How do I read the balance sheet?" }
   ];
 
   function greet() {
@@ -84,7 +84,7 @@ const FinLensChat = (() => {
     const r = report();
     if (r) {
       pushBot(`<p class="chat-lead">I've read the statements for ${esc(shortName(r))} — ${esc(r.company.periods[0])} to ${esc(last(r.company.periods))}.</p>
-        <p>Ask me about its cash, debt, margins or alerts. Or point at anything you don't understand — a line in the statements, a ratio, a word — and I'll teach it using this company's own numbers.</p>
+        <p>Ask me about its cash, debt, margins or alerts — or whether the statements look investable. Point at anything you don't understand and I'll teach it using this company's own numbers.</p>
         <p class="chat-hint">Tip: select any text in the report and an <b>Explain</b> button appears.</p>`);
       setChips(DEFAULT_CHIPS);
     } else {
@@ -171,6 +171,46 @@ const FinLensChat = (() => {
     };
   }
 
+  function investAnswer(r) {
+    const high = r.flags.filter((f) => f.severity === "high");
+    const watch = r.flags.filter((f) => f.severity === "watch");
+    const rt = last(r.ratios);
+    const c = r.company;
+    const estimated = (c.estimatedFields || []).length;
+    const name = esc(shortName(r));
+    let lead;
+    if (r.score.tone === "Stretched") {
+      lead = `From these statements I would treat ${name} as a <b>cautious</b> file — health <b>${r.score.total}/100 (${esc(r.score.tone)})</b>. The accounts show strain. That is not a sell order, because the share price is not in this report, but it is not a comfortable yes either.`;
+    } else if (r.score.tone === "Strong" && !high.length) {
+      lead = `From these statements ${name} does not look distressed — health <b>${r.score.total}/100 (${esc(r.score.tone)})</b>. That still is not a yes to invest. The file only says how the business has been running, not whether the share is cheap.`;
+    } else {
+      lead = `It's a mixed picture for ${name}: health <b>${r.score.total}/100 (${esc(r.score.tone)})</b>. The statements don't give a clean yes or no.`;
+    }
+    const facts = `Sales ${fmt.amt(c.income.revenue[0])} → ${fmt.amt(last(c.income.revenue))} · Net profit ${fmt.amt(c.income.netProfit[0])} → ${fmt.amt(last(c.income.netProfit))} · Current ratio ${fmt.x(rt.currentRatio)} · Debt/equity ${fmt.x(rt.de)} · Operating cash ${fmt.amt(last(c.cashflow.operating))} vs profit ${fmt.amt(last(c.income.netProfit))}`;
+    const look = high.length
+      ? `<p class="chat-fact"><b>Look at first</b> ${high.map((f) => esc(f.title)).join("; ")}.</p>`
+      : watch.length
+        ? `<p class="chat-fact"><b>Watch items</b> ${watch.map((f) => esc(f.title)).join("; ")}.</p>`
+        : "";
+    const est = estimated
+      ? `<p class="chat-hint">${estimated} statement line${estimated === 1 ? "" : "s"} had to be estimated from this PDF, so treat the balance-sheet half of this view with extra care.</p>`
+      : "";
+    return {
+      html: `<p class="chat-term">Should you invest?<span class="chat-where">Not advice · statements only</span></p>
+        <p class="chat-lead">${lead}</p>
+        <p>${esc(r.briefing.body)}</p>
+        <p class="chat-fact"><b>Latest snapshot</b> ${facts}</p>
+        ${look}
+        ${est}
+        <p>I can't see the share price, valuation, or what management will do next year. Those decide whether a decent (or stretched) business is a decent buy. Use this as a reading of the accounts, then make your own call.</p>`,
+      chips: [
+        { label: "What should worry me?", ask: "what should worry me" },
+        { label: "How healthy is it?", ask: "How healthy is this company?" },
+        { label: "Versus peers?", ask: "how does it compare to peers" }
+      ]
+    };
+  }
+
   const GROUPS = [
     { label: "Income statement", keys: ["revenue", "cogs", "gross-profit", "operating-profit", "interest", "net-profit"] },
     { label: "Balance sheet", keys: ["cash", "receivables", "inventory", "current-assets", "total-assets", "current-liabilities", "total-debt", "equity"] },
@@ -187,7 +227,7 @@ const FinLensChat = (() => {
       answer: () => ({
         html: `<p class="chat-lead">Here's what I'm good at.</p>
           <ul class="chat-list">
-            <li><b>Reading this company</b> — growth, margins, cash, debt, liquidity, returns, peers, alerts.</li>
+            <li><b>Reading this company</b> — growth, margins, cash, debt, liquidity, returns, peers, alerts, and whether the statements look investable.</li>
             <li><b>Clearing a doubt</b> — ask “what is X” for any line or ratio, or say “glossary” to see every term I know.</li>
             <li><b>Walking a statement</b> — “read the balance sheet with me”, step by step, with real numbers.</li>
           </ul>
@@ -234,15 +274,8 @@ const FinLensChat = (() => {
     },
     {
       id: "advice",
-      test: (q) => /\b(should i (buy|invest|sell)|is it a good (buy|investment|stock)|target price|will the (stock|share) go)\b/.test(q),
-      answer: (r) => {
-        const high = r.flags.filter((f) => f.severity === "high").length;
-        return {
-        html: `<p class="chat-lead">I won't give buy or sell advice — and honestly, these statements alone can't answer it. Price and valuation aren't in here.</p>
-          <p>What I can do is sharpen the question. For ${esc(shortName(r))}, the health score is <b>${r.score.total}/100 (${esc(r.score.tone)})</b>, and there ${high === 1 ? "is 1 high-severity alert" : `are ${high} high-severity alerts`} still open. Work through those, then form your own view.</p>`,
-        chips: [{ label: "Show the alerts", ask: "what should worry me" }, { label: "How does it compare to peers?", ask: "how does it compare to peers" }]
-        };
-      }
+      test: (q) => /\b(should (i|you|we|one) (buy|invest|sell)|would you invest|can i invest|worth invest|good (buy|investment|stock)|invest in (this|the) (company|stock|share)|buy this (company|stock|share)|is it (safe|wise|smart) to (buy|invest)|target price|will the (stock|share) (price )?(go|rise|fall)|buy or sell|hold or buy)\b/.test(q) || /\binvest in this\b/.test(q),
+      answer: (r) => investAnswer(r)
     },
     {
       id: "summary",
