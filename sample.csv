@@ -1,0 +1,5 @@
+Company,Ticker,Industry,Period,Revenue,COGS,OperatingProfit,NetProfit,Interest,Cash,Receivables,Inventory,CurrentAssets,TotalAssets,CurrentLiabilities,TotalDebt,Equity,OperatingCF,InvestingCF,FinancingCF,Capex
+Aurelia Industries Ltd,AURELIA,Specialty Chemicals,FY22,412,268,62,41,8,48,62,54,178,410,98,95,248,58,-32,-18,30
+Aurelia Industries Ltd,AURELIA,Specialty Chemicals,FY23,468,305,68,44,11,41,78,61,196,468,118,128,272,52,-48,8,45
+Aurelia Industries Ltd,AURELIA,Specialty Chemicals,FY24,531,358,71,46,16,32,102,79,228,545,152,178,296,41,-62,22,58
+Aurelia Industries Ltd,AURELIA,Specialty Chemicals,FY25,627,432,75,48,22,24,138,112,292,642,243,248,318,28,-55,28,52

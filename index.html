@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinLens — Financial statements, in plain English</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,480;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="view-landing" class="view view-landing">
+    <header class="topbar topbar-landing">
+      <a class="brand" href="#" id="brand-home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        FinLens
+      </a>
+      <p class="topbar-tag">Statements → insight</p>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">Annual &amp; quarterly analysis</p>
+      <h1>Turn raw financial statements into decisions you can actually use.</h1>
+      <p class="lede">
+        Upload a company’s results. FinLens extracts the numbers, then explains health, trends, alerts, and peer gaps — in English, not jargon. Ask the chatbot anything once a company is open.
+      </p>
+
+      <div class="upload-panel" id="upload-panel">
+        <div class="upload-drop" id="dropzone" tabindex="0" role="button" aria-label="Upload financial statements">
+          <input type="file" id="file-input" accept=".csv,.json,.txt,.pdf" hidden />
+          <div class="upload-icon" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+              <rect x="7" y="4" width="18" height="24" rx="2" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M11 12h10M11 16h10M11 20h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="24" cy="25" r="7" fill="var(--accent)" stroke="var(--paper)" stroke-width="2"/>
+              <path d="M24 22v6M21 25h6" stroke="white" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <h2>Drop statements here</h2>
+          <p>CSV or JSON works immediately. PDF is accepted as a demo extraction.</p>
+          <button type="button" class="btn btn-primary" id="btn-browse">Choose file</button>
+          <a class="link-quiet" id="link-template" href="sample.csv" download>Download CSV template</a>
+        </div>
+
+        <div class="demo-col">
+          <p class="demo-label">Or open a prepared company</p>
+          <button type="button" class="demo-card" data-demo="aurelia">
+            <span class="demo-kicker">Specialty chemicals · mixed quality</span>
+            <strong>Aurelia Industries Ltd</strong>
+            <span>Revenue up, cash and profit lagging — the classic investigation case.</span>
+          </button>
+          <button type="button" class="demo-card" data-demo="sagar">
+            <span class="demo-kicker">FMCG · quality compounder</span>
+            <strong>Sagar Consumer Products</strong>
+            <span>Steady growth, healthier cash conversion, still a few peer gaps.</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-row">
+      <article>
+        <h3>Financial health</h3>
+        <p>Growth, margins, liquidity, debt, cash flow, ROE/ROA, and working capital — scored and explained.</p>
+      </article>
+      <article>
+        <h3>Trend analysis</h3>
+        <p>Not “Revenue: ₹627 Cr.” Instead: sales rose 18% over three years, while profit rose only 6%.</p>
+      </article>
+      <article>
+        <h3>Alerts</h3>
+        <p>Signals, not verdicts. Receivables racing ahead of sales. Debt up while profits stall. Cash lagging reported earnings.</p>
+      </article>
+      <article>
+        <h3>Peer comparison</h3>
+        <p>Company vs industry average, then a plain-English reason the gap exists.</p>
+      </article>
+      <article>
+        <h3>Two reading modes</h3>
+        <p><strong>Investor</strong> — explain it like I don’t have a finance background. <strong>Analyst</strong> — full ratios, statements, and trend math.</p>
+      </article>
+      <article>
+        <h3>Ask FinLens</h3>
+        <p>A chatbot that answers from this company’s statements — cash, debt, alerts, peers — without the jargon.</p>
+      </article>
+    </section>
+  </div>
+
+  <div id="view-extract" class="view view-extract" hidden>
+    <div class="extract-card">
+      <p class="eyebrow" id="extract-eyebrow">Reading the statements</p>
+      <h1 id="extract-title">Extracting the story behind the numbers</h1>
+      <ul class="extract-steps" id="extract-steps">
+        <li>Detecting statement type and reporting currency</li>
+        <li>Pulling income statement lines</li>
+        <li>Pulling balance sheet and cash flow</li>
+        <li>Computing ratios and multi-year trends</li>
+        <li>Scanning for alerts</li>
+        <li>Matching industry peer benchmarks</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="view-app" class="view view-app" hidden>
+    <header class="appbar">
+      <a class="brand" href="#" id="brand-reset">
+        <span class="brand-mark" aria-hidden="true"></span>
+        FinLens
+      </a>
+      <div class="appbar-company">
+        <p class="appbar-name" id="app-company">—</p>
+        <p class="appbar-meta" id="app-meta">—</p>
+      </div>
+      <div class="mode-toggle" role="group" aria-label="Reading mode">
+        <button type="button" class="mode-btn is-active" data-mode="investor" id="mode-investor">
+          Investor
+        </button>
+        <button type="button" class="mode-btn" data-mode="analyst" id="mode-analyst">
+          Analyst
+        </button>
+      </div>
+      <button type="button" class="btn btn-ghost" id="btn-new">New analysis</button>
+    </header>
+
+    <nav class="subnav" aria-label="Report sections">
+      <a href="#briefing">Briefing</a>
+      <a href="#health">Health</a>
+      <a href="#trends">Trends</a>
+      <a href="#flags">Alerts</a>
+      <a href="#peers">Peers</a>
+      <a href="#statements" class="analyst-only">Statements</a>
+    </nav>
+
+    <main class="report">
+      <section id="briefing" class="briefing">
+        <div class="score-orb">
+          <p class="score-label">Health score</p>
+          <p class="score-value" id="score-value">—</p>
+          <p class="score-tone" id="score-tone">—</p>
+        </div>
+        <div class="briefing-copy">
+          <p class="eyebrow" id="briefing-eyebrow">Briefing</p>
+          <h1 id="briefing-headline">—</h1>
+          <p class="briefing-body" id="briefing-body">—</p>
+          <ul class="score-breakdown" id="score-breakdown"></ul>
+        </div>
+      </section>
+
+      <section id="health" class="block">
+        <div class="block-head">
+          <h2>Financial health</h2>
+          <p id="health-sub">Eight lenses on the latest year, with the path that got them here.</p>
+        </div>
+        <div class="health-grid" id="health-grid"></div>
+      </section>
+
+      <section id="trends" class="block">
+        <div class="block-head">
+          <h2>Trend analysis</h2>
+          <p>What changed — and what that change is trying to tell you.</p>
+        </div>
+        <div class="trend-layout">
+          <div class="chart-card">
+            <div class="chart-legend" id="chart-legend"></div>
+            <canvas id="trend-chart" height="280"></canvas>
+          </div>
+          <div class="trend-narratives" id="trend-narratives"></div>
+        </div>
+      </section>
+
+      <section id="flags" class="block">
+        <div class="block-head">
+          <h2>Alerts</h2>
+          <p>Things worth a closer look — not proof that something is wrong.</p>
+        </div>
+        <div class="flag-list" id="flag-list"></div>
+      </section>
+
+      <section id="peers" class="block">
+        <div class="block-head">
+          <h2>Peer comparison</h2>
+          <p id="peer-sub">How this company sits against its industry average, and why the gaps matter.</p>
+        </div>
+        <div class="peer-table-wrap">
+          <table class="peer-table" id="peer-table">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th id="peer-co-head">Company</th>
+                <th>Industry average</th>
+                <th>Gap</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="peer-notes" id="peer-notes"></div>
+      </section>
+
+      <section id="statements" class="block analyst-only">
+        <div class="block-head">
+          <h2>Financial statement analysis</h2>
+          <p>Extracted lines, common-size percentages, and year-on-year change.</p>
+        </div>
+        <div class="stmt-tabs" role="tablist">
+          <button type="button" class="stmt-tab is-active" data-stmt="income">Income statement</button>
+          <button type="button" class="stmt-tab" data-stmt="balance">Balance sheet</button>
+          <button type="button" class="stmt-tab" data-stmt="cash">Cash flow</button>
+          <button type="button" class="stmt-tab" data-stmt="ratios">Ratio sheet</button>
+        </div>
+        <div class="stmt-table-wrap">
+          <table class="stmt-table" id="stmt-table"></table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-foot">
+      <p>FinLens presents extracted figures and investigation signals. It is not investment advice.</p>
+    </footer>
+  </div>
+
+  <button type="button" class="chat-launch" id="chat-launch" aria-label="Open FinLens chat">
+    <span class="chat-launch-icon" aria-hidden="true"></span>
+    <span class="chat-launch-label">Ask FinLens</span>
+  </button>
+
+  <section class="chat-panel" id="chat-panel" hidden>
+    <header class="chat-head">
+      <div>
+        <p class="chat-kicker">Chat</p>
+        <h2>Ask FinLens</h2>
+      </div>
+      <button type="button" class="chat-close" id="chat-close" aria-label="Close chat">×</button>
+    </header>
+    <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
+    <div class="chat-suggest" id="chat-suggest"></div>
+    <form class="chat-form" id="chat-form">
+      <label class="sr-only" for="chat-input">Ask a question</label>
+      <input id="chat-input" type="text" autocomplete="off" placeholder="Ask about this company…" />
+      <button type="submit" class="btn btn-primary" id="chat-send">Send</button>
+    </form>
+  </section>
+
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
