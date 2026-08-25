@@ -33,9 +33,14 @@
   function setMode(mode) {
     state.mode = mode;
     document.body.dataset.mode = mode;
-    document.getElementById("mode-investor").classList.toggle("is-active", mode === "investor");
-    document.getElementById("mode-analyst").classList.toggle("is-active", mode === "analyst");
+    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === mode));
     if (state.company) render(analyze(state.company, mode), false);
+  }
+
+  function termTag(label, tag = "span") {
+    const key = typeof termFor === "function" ? termFor(label) : null;
+    if (!key) return label;
+    return `<${tag} class="term" data-term="${key}" role="button" tabindex="0" title="Explain ${label.toLowerCase()}">${label}</${tag}>`;
   }
 
   function sparkSvg(series) {
@@ -62,7 +67,7 @@
   function renderHealth(cards) {
     document.getElementById("health-grid").innerHTML = cards.map((card) => `
       <article class="health-card">
-        <h3>${card.title}</h3>
+        <h3>${termTag(card.title)}</h3>
         <div class="health-top">
           <p class="health-value">${card.value}</p>
           ${deltaChip(card.delta, card.invertDelta, card.deltaKind)}
@@ -134,13 +139,15 @@
     }).join("");
   }
 
+  const isGrowthMetric = (row) => /growth/i.test(row.metric);
+
   function formatPeer(row) {
-    if (row.format === "pct") return fmt.pct(row.co, 1);
-    return fmt.x(row.co);
+    if (row.format !== "pct") return fmt.x(row.co);
+    return isGrowthMetric(row) ? fmt.pct(row.co, 1) : fmt.share(row.co, 1);
   }
   function formatInd(row) {
-    if (row.format === "pct") return fmt.pct(row.ind, 1);
-    return fmt.x(row.ind);
+    if (row.format !== "pct") return fmt.x(row.ind);
+    return isGrowthMetric(row) ? fmt.pct(row.ind, 1) : fmt.share(row.ind, 1);
   }
 
   function renderPeers(report) {
@@ -153,7 +160,7 @@
       const coW = Math.min(100, (Math.abs(row.co) / rowMax) * 100);
       const indW = Math.min(100, (Math.abs(row.ind) / rowMax) * 100);
       return `<tr>
-        <td>${row.metric}</td>
+        <td>${termTag(row.metric)}</td>
         <td class="num">${formatPeer(row)}</td>
         <td class="num">${formatInd(row)}</td>
         <td>
@@ -171,7 +178,7 @@
   }
 
   function cellVal(row, v) {
-    if (row.pct) return fmt.pct(v, 1);
+    if (row.pct) return fmt.share(v, 1);
     if (row.x) return fmt.x(v);
     return fmt.cr(v);
   }
@@ -185,9 +192,9 @@
       const latestCommon = row.common ? row.common[row.common.length - 1] : null;
       const latestYoy = row.yoy[row.yoy.length - 1];
       return `<tr>
-        <td class="row-head">${row.label}</td>
+        <td class="row-head">${termTag(row.label)}</td>
         ${row.values.map((v) => `<td class="num ${v < 0 ? "neg" : ""}">${cellVal(row, v)}</td>`).join("")}
-        <td class="num">${latestCommon == null ? "—" : fmt.pct(latestCommon, 1)}</td>
+        <td class="num">${latestCommon == null ? "—" : fmt.share(latestCommon, 1)}</td>
         <td class="num">${latestYoy}</td>
       </tr>`;
     }).join("");
@@ -213,6 +220,7 @@
     renderFlags(report.flags);
     renderPeers(report);
     renderStmt(report, state.stmt);
+    if (window.FinLensChat) window.FinLensChat.onReport();
     if (withScroll) window.scrollTo({ top: 0, behavior: "instant" });
   }
 
@@ -279,16 +287,31 @@
   document.querySelectorAll("[data-demo]").forEach((btn) => {
     btn.addEventListener("click", () => runExtract(DEMOS[btn.dataset.demo], `Opening ${DEMOS[btn.dataset.demo].name}`));
   });
-  document.getElementById("mode-investor").addEventListener("click", () => setMode("investor"));
-  document.getElementById("mode-analyst").addEventListener("click", () => setMode("analyst"));
+  document.querySelectorAll(".mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setMode(btn.dataset.mode));
+  });
   document.getElementById("btn-new").addEventListener("click", () => { show("landing"); if (state.chart) state.chart.destroy(); });
   document.getElementById("brand-reset").addEventListener("click", (e) => { e.preventDefault(); show("landing"); });
   document.getElementById("brand-home").addEventListener("click", (e) => e.preventDefault());
   document.querySelectorAll(".stmt-tab").forEach((btn) => {
     btn.addEventListener("click", () => { if (state.report) renderStmt(state.report, btn.dataset.stmt); });
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const term = e.target.closest && e.target.closest(".term");
+    if (!term) return;
+    e.preventDefault();
+    term.click();
+  });
 
   document.body.dataset.mode = "investor";
+
+  window.FinLens = {
+    getReport: () => state.report,
+    getMode: () => state.mode,
+    setMode,
+    openDemo: (key) => { if (DEMOS[key]) runExtract(DEMOS[key], `Opening ${DEMOS[key].name}`); }
+  };
 
   const params = new URLSearchParams(location.search);
   if (params.get("mode") === "analyst") setMode("analyst");

@@ -5,6 +5,10 @@ const fmt = {
     const sign = v > 0.05 ? "+" : "";
     return sign + v.toFixed(digits) + "%";
   },
+  share(n, digits = 1) {
+    if (n == null || !isFinite(n)) return "—";
+    return (n * 100).toFixed(digits) + "%";
+  },
   pctPts(n) {
     if (n == null || !isFinite(n)) return "—";
     const v = n * 100;
@@ -240,7 +244,7 @@ function healthCards(company, r, mode) {
     },
     {
       title: "Margins",
-      value: fmt.pct(latest.netMargin),
+      value: fmt.share(latest.netMargin),
       delta: latest.netMargin - prior.netMargin,
       deltaKind: "pp",
       series: r.map((x) => x.netMargin * 100),
@@ -279,7 +283,7 @@ function healthCards(company, r, mode) {
     },
     {
       title: "ROE / ROA",
-      value: fmt.pct(latest.roe),
+      value: fmt.share(latest.roe),
       delta: latest.roe - prior.roe,
       deltaKind: "pp",
       series: r.map((x) => x.roe * 100),

@@ -806,6 +806,165 @@ body.chat-open .chat-launch { display: none; }
   border-color: var(--accent);
 }
 
+.report > section { scroll-margin-top: 108px; }
+
+/* ---------- Term explainer ---------- */
+
+.term {
+  cursor: help;
+  border-bottom: 1.5px dotted var(--accent);
+  color: inherit;
+}
+.term:hover, .term:focus-visible {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  border-radius: 3px;
+  outline: none;
+}
+.stmt-table .row-head .term { border-bottom-color: var(--accent-bright); }
+
+.term-cta {
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+  color: var(--accent-deep);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.term-cta::before { content: "? "; font-weight: 800; }
+.term-cta:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+.chat-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.glossary-pill {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.glossary-pill:hover { border-color: var(--accent); color: var(--accent-deep); background: var(--accent-soft); }
+
+.explain-pill {
+  position: fixed;
+  z-index: 60;
+  border: 0;
+  background: var(--plum);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(88, 14, 58, 0.32);
+}
+.explain-pill span {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--accent-bright);
+  font-size: 11px;
+}
+.explain-pill:hover { background: #2a0820; }
+
+/* ---------- Chat message internals ---------- */
+
+.chat-launch.is-hidden { display: none; }
+.chat-msg.is-bot { line-height: 1.6; }
+.chat-lead { font-weight: 600; color: var(--ink); }
+.chat-term {
+  margin: 0 0 8px !important;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent-deep);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.chat-where {
+  font-family: var(--sans);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--paper-2);
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+.chat-num {
+  background: var(--accent-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--plum);
+}
+.chat-fact { font-size: 13px; color: var(--ink-soft); }
+.chat-fact b {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.chat-hint { font-size: 12.5px; color: var(--muted); }
+.chat-list, .chat-steps { margin: 0 0 8px; padding-left: 18px; font-size: 13.5px; color: var(--ink-soft); }
+.chat-list { list-style: none; padding-left: 0; }
+.chat-list li, .chat-steps li { margin-bottom: 10px; }
+.chat-steps li b { color: var(--ink); }
+.chat-flags li, .chat-peers li {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.chat-flags li:last-child, .chat-peers li:last-child { border-bottom: 0; }
+.chat-sev {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+.sev-high { background: var(--flag-soft); color: var(--flag); }
+.sev-watch { background: var(--warn-soft); color: var(--warn); }
+.sev-ok { background: var(--good-soft); color: var(--good); }
+.chat-dots { display: inline-flex; gap: 4px; padding: 2px 0; }
+.chat-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.35;
+  animation: chat-bounce 1s infinite;
+}
+.chat-dots i:nth-child(2) { animation-delay: 0.15s; }
+.chat-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes chat-bounce {
+  0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+.chat-suggest:empty { display: none; }
+
 @media (max-width: 980px) {
   .upload-panel, .feature-row, .briefing, .health-grid, .trend-layout, .peer-notes {
     grid-template-columns: 1fr;
