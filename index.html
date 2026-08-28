@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,480;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <link rel="stylesheet" href="css/styles.css?v=5" />
+  <link rel="stylesheet" href="css/styles.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -42,7 +42,7 @@
             </svg>
           </div>
           <h2>Drop statements here</h2>
-          <p>CSV and JSON work immediately. PDF is read directly, as long as the statements are text rather than a scan.</p>
+          <p>CSV, JSON, and PDF all work. Text PDFs read quickly. Scanned (picture) PDFs are read with OCR — slower, and figures can be less exact.</p>
           <button type="button" class="btn btn-primary" id="btn-browse">Choose file</button>
           <a class="link-quiet" id="link-template" href="sample.csv" download>Download CSV template</a>
         </div>
@@ -82,6 +82,7 @@
     <div class="extract-card">
       <p class="eyebrow" id="extract-eyebrow">Reading the statements</p>
       <h1 id="extract-title">Extracting the story behind the numbers</h1>
+      <progress id="extract-bar" class="extract-bar" hidden max="100" value="0"></progress>
       <ul class="extract-steps" id="extract-steps">
         <li>Detecting statement type and reporting currency</li>
         <li>Pulling income statement lines</li>
@@ -233,11 +234,11 @@
     </form>
   </section>
 
-  <script src="js/data.js?v=5"></script>
-  <script src="js/engine.js?v=5"></script>
-  <script src="js/learn.js?v=5"></script>
-  <script src="js/pdf.js?v=5"></script>
-  <script src="js/chat.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/data.js?v=7"></script>
+  <script src="js/engine.js?v=7"></script>
+  <script src="js/learn.js?v=7"></script>
+  <script src="js/pdf.js?v=7"></script>
+  <script src="js/chat.js?v=7"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>

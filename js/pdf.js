@@ -58,18 +58,230 @@ function rowsFromTextContent(items) {
   }).filter((row) => row.text);
 }
 
-async function pdfRows(file) {
+const TESS_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+const TESS_WORKER = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js";
+const TESS_CORE = "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1";
+const TESS_LANG = "https://tessdata.projectnaptha.com/4.0.0";
+const OCR_SCALE = 2.2;
+const MAX_OCR_PAGES = 120;
+let tesseractPromise = null;
+
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (tesseractPromise) return tesseractPromise;
+  tesseractPromise = new Promise((resolve, reject) => {
+    const tag = document.createElement("script");
+    tag.src = TESS_SRC;
+    tag.onload = () => {
+      if (!window.Tesseract) return reject(new Error("The picture reader failed to start."));
+      resolve(window.Tesseract);
+    };
+    tag.onerror = () => reject(new Error("The picture reader could not be loaded — check your internet connection, or use the CSV template."));
+    document.head.appendChild(tag);
+  });
+  return tesseractPromise;
+}
+
+function pageLooksSparse(items) {
+  const kept = (items || []).filter((i) => i.str && i.str.trim());
+  const chars = kept.reduce((n, i) => n + i.str.trim().length, 0);
+  return kept.length < 20 && chars < 400;
+}
+
+function rowsFromOcrWords(words) {
+  const rows = [];
+  for (const word of words || []) {
+    const str = cleanOcrText(word.text);
+    if (!str) continue;
+    if (word.confidence != null && word.confidence < 20) continue;
+    const box = word.bbox || word;
+    const x0 = Array.isArray(box) ? box[0] : box.x0;
+    const y0 = Array.isArray(box) ? box[1] : box.y0;
+    const x1 = Array.isArray(box) ? box[2] : box.x1;
+    const x = x0 || 0;
+    const width = Math.max(1, (x1 || 0) - x);
+    const y = -(y0 || 0);
+    let row = rows.find((r) => Math.abs(r.y - y) <= 14);
+    if (!row) {
+      row = { y, frags: [] };
+      rows.push(row);
+    }
+    row.frags.push({ x, width, str });
+  }
+  rows.sort((a, b) => b.y - a.y);
+  return rows.map((row) => {
+    row.frags.sort((a, b) => a.x - b.x);
+    const cells = [];
+    for (const frag of row.frags) {
+      const prev = cells[cells.length - 1];
+      const gap = prev ? frag.x - (prev.x + prev.width) : 99;
+      if (prev && gap < 16) {
+        prev.str += (gap > 3 ? " " : "") + frag.str;
+        prev.width = frag.x + frag.width - prev.x;
+      } else {
+        cells.push({ x: frag.x, width: frag.width, str: frag.str });
+      }
+    }
+    const mapped = cells
+      .map((c) => ({ x: c.x, width: c.width, center: c.x + c.width / 2, text: cleanOcrText(c.str) }))
+      .filter((c) => c.text);
+    const stitched = stitchDateCells(mapped);
+    return {
+      y: row.y,
+      cells: stitched,
+      text: stitched.map((c) => c.text).join(" ").replace(/\s+/g, " ").trim()
+    };
+  }).filter((row) => row.text);
+}
+
+function canvasInkRatio(canvas) {
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  if (!w || !h) return 0;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let ink = 0;
+  let samples = 0;
+  const step = 64;
+  for (let i = 0; i < data.length; i += step) {
+    samples += 1;
+    if (data[i] < 236 || data[i + 1] < 236 || data[i + 2] < 236) ink += 1;
+  }
+  return samples ? ink / samples : 0;
+}
+
+function canvasWorthOcr(canvas) {
+  const ratio = canvasInkRatio(canvas);
+  if (ratio < 0.006) return false;
+  if (ratio > 0.55) return false;
+  return true;
+}
+
+async function renderPageCanvas(page, targetLong = 1800) {
+  const base = page.getViewport({ scale: 1 });
+  const long = Math.max(base.width, base.height);
+  const scale = Math.min(OCR_SCALE, targetLong / Math.max(long, 1));
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas;
+}
+
+async function ocrCanvas(worker, canvas) {
+  const result = await worker.recognize(canvas, {}, { text: true, blocks: true });
+  const data = result.data || {};
+  if (data.words && data.words.length) return data.words;
+  const words = [];
+  for (const block of data.blocks || []) {
+    for (const para of block.paragraphs || []) {
+      for (const line of para.lines || []) {
+        for (const word of line.words || []) words.push(word);
+      }
+    }
+  }
+  return words;
+}
+
+function pageHasStatement(rows) {
+  const t = rows.map((r) => r.text).join(" ").toLowerCase();
+  return {
+    balance: /standalone balance sheet|consolidated balance sheet|balance sheet as at/.test(t),
+    income: /statement of profit and loss|profit and loss for the year/.test(t),
+    cash: /statement of cash flows|cash flow statement/.test(t)
+  };
+}
+
+async function pdfRows(file, onProgress) {
   const pdfjsLib = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
   const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
-  const rows = [];
   const pages = Math.min(doc.numPages, 220);
-  for (let p = 1; p <= pages; p++) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    rows.push(...rowsFromTextContent(content.items));
+  const slots = [];
+  let worker = null;
+  let ocrUsed = 0;
+  let sparseCount = 0;
+  const found = { balance: false, income: false, cash: false };
+  let extraAfterCore = 0;
+  try {
+    for (let p = 1; p <= pages; p++) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      const sparse = pageLooksSparse(content.items);
+      let rows = rowsFromTextContent(content.items);
+      if (sparse) {
+        sparseCount += 1;
+        if (onProgress) {
+          onProgress({
+            phase: "scan-check",
+            page: p,
+            pages,
+            message: `Checking page ${p} of ${pages} for pictures`
+          });
+        }
+        const probe = await renderPageCanvas(page, 480);
+        const worth = canvasWorthOcr(probe);
+        probe.width = 0;
+        probe.height = 0;
+        if (worth && ocrUsed < MAX_OCR_PAGES) {
+          if (!worker) {
+            if (onProgress) onProgress({ phase: "ocr-load", pages });
+            const Tesseract = await loadTesseract();
+            worker = await Tesseract.createWorker("eng", 1, {
+              workerPath: TESS_WORKER,
+              corePath: TESS_CORE,
+              langPath: TESS_LANG
+            });
+            try {
+              await worker.setParameters({ tessedit_pageseg_mode: "6" });
+            } catch (err) { /* ignore */ }
+          }
+          if (onProgress) {
+            onProgress({
+              phase: "ocr",
+              page: p,
+              pages,
+              message: `Reading scanned page ${p} of ${pages}`
+            });
+          }
+          const canvas = await renderPageCanvas(page, 1800);
+          const words = await ocrCanvas(worker, canvas);
+          const ocrRows = rowsFromOcrWords(words);
+          if (ocrRows.length > rows.length) {
+            rows = ocrRows;
+            ocrUsed += 1;
+          }
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      }
+      try { page.cleanup(); } catch (err) { /* ignore */ }
+      slots.push({ rows, sparse });
+      if (sparse && ocrUsed) {
+        const marks = pageHasStatement(rows);
+        if (marks.balance) found.balance = true;
+        if (marks.income) found.income = true;
+        if (marks.cash) found.cash = true;
+        if (found.balance && found.income) {
+          extraAfterCore += 1;
+          if (found.cash || extraAfterCore >= 4) break;
+        }
+      }
+    }
+  } finally {
+    if (worker) {
+      try { await worker.terminate(); } catch (err) { /* ignore */ }
+    }
+    try { await doc.destroy(); } catch (err) { /* ignore */ }
   }
-  return stitchPeriodRows(rows);
+  const rows = [];
+  for (const slot of slots) rows.push(...slot.rows);
+  const scanned = ocrUsed > 0 && sparseCount / Math.max(slots.length, 1) >= 0.35;
+  return { rows: stitchPeriodRows(rows), scanned };
 }
 
 const NUM_RE = /^(?:\(?-?\s*(?:₹|rs\.?|inr|usd|eur|gbp)?\s*-?[\d,]+(?:\.\d+)?\s*\)?%?|[-–—]|nil|n\.?a\.?)$/i;
@@ -100,7 +312,7 @@ const YEAR_RE = new RegExp(
     "|20\\d{2}(?:\\s?[-–/]\\s?\\d{2,4})?" +
     "|\\d{2}\\s?[-–/]\\s?\\d{2}" +
     "|\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.](?:20\\d{2}|\\d{2})" +
-    "|\\d{1,2}(?:st|nd|rd|th)?\\s+" + MONTH + "[a-z]*\\.?\\,?\\s*[-–]?\\s*\\d{2,4}" +
+    "|\\d{1,2}\\s*(?:st|nd|rd|th|%|\\*|°)?\\s+" + MONTH + "[a-z]*\\.?\\,?\\s*[-–]?\\s*\\d{2,4}" +
     "|" + MONTH + "[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\,?\\s*[-–]?\\s*\\d{2,4}" +
     "|" + MONTH + "[a-z]*\\.?\\,?\\s*[-–]?\\s*\\d{2,4}" +
     "|q[1-4]\\s?fy?\\s?\\d{2,4}" +
@@ -109,8 +321,66 @@ const YEAR_RE = new RegExp(
 );
 const PERIOD_PREFIX = /^(?:as at|as of|for the year ended|for the period ended|year ended|period ended|three months ended|quarter ended|ended|unaudited|audited)\s+/i;
 
+function cleanOcrText(text) {
+  return String(text || "")
+    .replace(/(\d{1,2})\s*[%*°º]\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/gi, "$1st $2")
+    .replace(/\bSheetas\b/gi, "Sheet as")
+    .replace(/[¥]/g, "₹")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function cleanCell(text) {
-  return String(text).replace(/\s+/g, " ").trim();
+  return cleanOcrText(text);
+}
+
+function looksLikeDatePiece(text) {
+  const s = String(text || "").trim();
+  if (!s || s.length > 18) return false;
+  if (/^(?:as|at|of|the|year|ended|period|for)$/i.test(s)) return true;
+  if (/^\d{1,4}(?:st|nd|rd|th|%)?$/i.test(s)) return true;
+  if (/^20\d{2}$/.test(s)) return true;
+  if (/^fy['’]?\d{0,4}$/i.test(s)) return true;
+  if (new RegExp("^" + MONTH + "[a-z]*\\.?\\,?$", "i").test(s)) return true;
+  if (/^[-–—,./]$/.test(s)) return true;
+  return false;
+}
+
+function stitchDateCells(cells) {
+  const out = [];
+  for (let i = 0; i < cells.length; ) {
+    if (!looksLikeDatePiece(cells[i].text) || isYearCell(cells[i].text)) {
+      out.push(cells[i]);
+      i += 1;
+      continue;
+    }
+    const bits = [cells[i]];
+    let j = i + 1;
+    while (j < cells.length && looksLikeDatePiece(cells[j].text)) {
+      const prev = bits[bits.length - 1];
+      if (cells[j].x - (prev.x + prev.width) > 72) break;
+      bits.push(cells[j]);
+      const joined = bits.map((b) => b.text).join(" ");
+      if (isYearCell(joined) && bits.length >= 2) break;
+      j += 1;
+    }
+    const joined = bits.map((b) => b.text).join(" ");
+    if (bits.length > 1 && isYearCell(joined)) {
+      const first = bits[0];
+      const last = bits[bits.length - 1];
+      out.push({
+        x: first.x,
+        width: last.x + last.width - first.x,
+        center: (first.x + last.x + last.width) / 2,
+        text: joined
+      });
+      i += bits.length;
+    } else {
+      out.push(cells[i]);
+      i += 1;
+    }
+  }
+  return out;
 }
 
 function normalizePeriod(text) {
@@ -210,7 +480,11 @@ function stitchPeriodRows(rows) {
 function headerCandidates(rows) {
   const found = [];
   rows.forEach((row, index) => {
-    const hits = yearHits(row);
+    let hits = yearHits(row);
+    if (hits.length === 3) {
+      const opening = hits.findIndex((h) => /(?:^|\s)1(?:st)?\s+apr(?:il)?/i.test(normalizePeriod(h.text)));
+      if (opening !== -1) hits = hits.filter((_, i) => i !== opening);
+    }
     if (hits.length < 2) return;
     const labels = hits.map((c) => c.text);
     if (new Set(labels).size !== labels.length) return;
@@ -289,16 +563,16 @@ function detectUnits(rows, nearIndex) {
 }
 
 const FIELDS = [
-  { key: "revenue", group: "income", allowZero: true, patterns: [/revenue from operations/, /^net sales\b/, /^(gross )?turnover\b/, /^revenue\b/, /^sales\b/] },
+  { key: "revenue", group: "income", allowZero: true, patterns: [/revenue from operations/, /^net sales\b/, /^(gross )?turnover\b/, /^revenue from ops/, /^revenues?$/] },
   { key: "totalIncome", group: "income", patterns: [/total (revenue|income)/] },
   { key: "otherIncome", group: "income", allowZero: true, patterns: [/^other income\b/] },
-  { key: "cogs", group: "income", allowZero: true, patterns: [/cost of goods sold/, /cost of materials consumed/, /cost of materials/, /cost of (sales|revenue)/, /^raw material/, /^material (cost|consumed)/, /contracting and material/] },
+  { key: "cogs", group: "income", allowZero: true, patterns: [/cost of goods sold/, /cost of materials consumed/, /cost of materials/, /cost of (sales|revenue)/, /^raw material/, /^material (cost|consumed)/, /contracting and material/, /purchases? of power/, /power and transmission/] },
   { key: "grossProfit", group: "income", patterns: [/^gross (profit|margin)\b/] },
   { key: "operatingProfit", group: "income", patterns: [/operating profit/, /\bebit\b/, /profit before interest and tax/, /^pbit\b/, /operating income/, /\bebitda\b/, /from operations before exceptional/, /profit.{0,24}from operations/] },
   { key: "interest", group: "income", allowZero: true, patterns: [/finance costs?/, /interest (expense|cost|and finance)/, /finance charges/, /^interest expense\b/] },
-  { key: "pbt", group: "income", patterns: [/profit before tax/, /profit.{0,18}before tax/, /^pbt\b/] },
+  { key: "pbt", group: "income", patterns: [/profit before tax/, /profit.{0,40}before (exceptional|tax)/, /^pbt\b/, /profit\/?\s*\(loss\) before/] },
   { key: "tax", group: "income", allowZero: true, patterns: [/tax expense/, /^(current )?tax\b/, /provision for tax/, /taxes for earlier/] },
-  { key: "netProfit", group: "income", patterns: [/profit for the (year|period)/, /profit.{0,18}for the (year|period)/, /profit after tax/, /profit.{0,24}after tax/, /^net profit\b/, /^pat\b/, /net income/, /profit \/ \(loss\) for the/] },
+  { key: "netProfit", group: "income", patterns: [/profit for the (year|period)/, /profit.{0,18}for the (year|period)/, /profit after tax/, /profit.{0,24}after tax/, /^net profit\b/, /^pat\b/, /net income/, /profit \/ \(loss\) for the/, /total comprehensive income/] },
 
   { key: "cash", group: "balance", allowZero: true, patterns: [/cash and cash equivalents/, /cash & cash equivalents/, /cash and bank/, /^cash on hand/, /^cash\b/] },
   { key: "receivables", group: "balance", allowZero: true, patterns: [/trade receivables/, /accounts receivable/, /sundry debtors/, /^debtors\b/, /^receivables\b/] },
@@ -309,7 +583,7 @@ const FIELDS = [
   { key: "totalDebt", group: "balance", allowZero: true, patterns: [/total (borrowings|debt)/, /current borrowings/, /^borrowings\b/, /^long[- ]term borrowings/, /^loans? funds?\b/, /short[- ]term borrowings/] },
   { key: "equity", group: "balance", patterns: [/total equity\b/, /shareholders?'?s? (equity|funds)/, /stakeholders?'?s? equity/, /^net worth\b/, /equity and (other )?reserves/, /^total (shareholders|share holders)/] },
 
-  { key: "operating", group: "cashflow", patterns: [/net cash.{0,40}operating/, /cash (flow|generated)? ?(from|in) operating activities/, /^operating activities\b/] },
+  { key: "operating", group: "cashflow", patterns: [/net cash.{0,40}operating/, /cash (flow|generated)? ?(from|in) operating activities/, /^operating activities\b/, /cash generated from operations/] },
   { key: "investing", group: "cashflow", patterns: [/net cash.{0,40}investing/, /cash (flow)? ?(from|in) investing activities/, /^investing activities\b/] },
   { key: "financing", group: "cashflow", patterns: [/net cash.{0,40}financing/, /cash (flow)? ?(from|in) financing activities/, /^financing activities\b/] },
   { key: "capex", group: "cashflow", allowZero: true, patterns: [/purchase of (property|plant|fixed assets|tangible)/, /capital expenditure/, /^capex\b/, /additions to (property|fixed assets)/, /payments? for (property|fixed assets)/] }
@@ -354,6 +628,10 @@ function alignedValues(row, header) {
 
 function sequentialValues(row, count) {
   let nums = numbersIn(row);
+  if (nums.length && isNoteNumber(nums[0].value)) {
+    if (nums.length - 1 < count) return null;
+    nums = nums.slice(1);
+  }
   if (nums.length > count) {
     const extra = nums.length - count;
     const head = nums.slice(0, extra);
@@ -635,12 +913,31 @@ function parsePdfRows(rows, fileName) {
     }
   }
 
+  const incomeItem = clusters.flat().find((i) => i.found.netProfit || i.found.revenue || i.found.totalIncome);
+  const axis = (incomeItem && incomeItem.header) || (best && best[0].header);
+  const targetYears = axis ? axis.labels.map(periodYear) : [];
   const found = {};
   const source = {};
-  if (best) {
-    for (const item of best) mergeFound(found, source, item.found, item.source);
+  for (const cluster of clusters) {
+    const maxBoost = Math.max(...cluster.map((i) => i.boost || 0), 0);
+    if (best && cluster !== best && maxBoost < 40) continue;
+    for (const item of cluster) {
+      const fromYears = item.header.labels.map(periodYear);
+      const projected = {};
+      const projectedSource = {};
+      for (const [k, vals] of Object.entries(item.found)) {
+        const aligned = targetYears.map((y) => {
+          const idx = fromYears.indexOf(y);
+          return idx === -1 ? 0 : vals[idx];
+        });
+        if (!hasSignal(aligned)) continue;
+        projected[k] = aligned;
+        projectedSource[k] = item.header;
+      }
+      mergeFound(found, source, projected, projectedSource);
+    }
   }
-  const primary = source.netProfit || source.totalIncome || source.totalAssets || source.revenue || (best && best[0].header);
+  const primary = axis;
   if (!primary) {
     throw new Error("No reporting periods were found in it. FinLens needs a statement table with year columns such as FY23, 2023-24 or 31 March 2026 — the CSV template always works.");
   }
@@ -715,12 +1012,30 @@ function parsePdfRows(rows, fileName) {
   };
 }
 
-async function parsePdfFile(file) {
-  const rows = await pdfRows(file);
-  if (!rows.length) {
-    throw new Error("There is no readable text in it, so it is probably a scan. FinLens cannot read numbers out of an image — use the CSV template instead.");
+async function parsePdfFile(file, onProgress) {
+  const { rows, scanned } = await pdfRows(file, onProgress);
+  if (typeof window !== "undefined") {
+    window.__finlensRows = rows;
+    window.__finlensScanned = scanned;
   }
-  const company = parsePdfRows(rows, file.name);
+  if (!rows.length) {
+    throw new Error("There is no readable text in it, even after reading the pages as pictures. Try a clearer scan, or use the CSV template.");
+  }
+  let company;
+  try {
+    company = parsePdfRows(rows, file.name);
+  } catch (err) {
+    if (scanned) {
+      throw new Error("The pictures were read, but no statement table with year columns could be picked out. A clearer scan or the CSV template will be more reliable.");
+    }
+    throw err;
+  }
+  if (scanned) {
+    company.source = String(company.source || "").replace(
+      "Extracted from PDF",
+      "Extracted from a scanned PDF · OCR can misread figures"
+    );
+  }
   if (typeof window !== "undefined") window.__finlensLast = company;
   if (company.periods.length < 2) {
     throw new Error("Only one reporting period was found. FinLens needs at least two so it can compare years.");

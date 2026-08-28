@@ -240,7 +240,7 @@ const FinLensChat = (() => {
       test: (q) => /\b(upload|how do i (start|begin|use)|drop (a |the )?file|csv template|what file)\b/.test(q) || /\b(open|load|show)\b.*\b(demo|company|example|sample)\b/.test(q),
       answer: () => ({
         html: `<p class="chat-lead">Drop a PDF, CSV or JSON of the company's statements on the landing page.</p>
-          <p>PDF works when the tables are real text — not a photograph of a page. If the layout is too unusual, download the CSV template, fill in the periods, and upload that instead.</p>
+          <p>PDF works for text statements and for scans. A photograph of a page is slower to read, and a number can be misread — if that happens, the CSV template is the accurate path.</p>
           <p class="chat-hint">Once the report is open, ask me about cash, debt, margins or any line you don't understand.</p>`,
         chips: [
           { label: "What is shareholders' equity?", ask: "what is shareholders equity" },

@@ -276,9 +276,35 @@
       if (name.endsWith(".pdf")) {
         show("extract");
         els.extractTitle.textContent = `Reading ${file.name}`;
+        const eyebrow = document.getElementById("extract-eyebrow");
+        const bar = document.getElementById("extract-bar");
         els.steps.querySelectorAll("li").forEach((li) => li.classList.remove("is-on", "is-done"));
         els.steps.querySelector("li").classList.add("is-on");
-        const company = await parsePdfFile(file);
+        const company = await parsePdfFile(file, (info) => {
+          if (info.phase === "scan-check") {
+            if (eyebrow) eyebrow.textContent = "Checking for scanned pages";
+            els.extractTitle.textContent = info.message || `Checking page ${info.page} of ${info.pages}`;
+            if (bar) {
+              bar.hidden = false;
+              bar.value = info.page;
+              bar.max = info.pages;
+            }
+          }
+          if (info.phase === "ocr-load") {
+            if (eyebrow) eyebrow.textContent = "Reading a scanned PDF";
+            els.extractTitle.textContent = "Loading the picture reader…";
+          }
+          if (info.phase === "ocr") {
+            if (eyebrow) eyebrow.textContent = "OCR — this can take a few minutes";
+            els.extractTitle.textContent = info.message || `Reading scanned page ${info.page} of ${info.pages}`;
+            if (bar) {
+              bar.hidden = false;
+              bar.value = info.page;
+              bar.max = info.pages;
+            }
+          }
+        });
+        if (bar) bar.hidden = true;
         runExtract(company, `Reading ${file.name}`);
         return;
       }
