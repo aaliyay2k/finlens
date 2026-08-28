@@ -291,11 +291,11 @@
             }
           }
           if (info.phase === "ocr-load") {
-            if (eyebrow) eyebrow.textContent = "Reading a scanned PDF";
+            if (eyebrow) eyebrow.textContent = "This PDF is a scan — first load can take a minute";
             els.extractTitle.textContent = "Loading the picture reader…";
           }
           if (info.phase === "ocr") {
-            if (eyebrow) eyebrow.textContent = "OCR — this can take a few minutes";
+            if (eyebrow) eyebrow.textContent = "Reading pictures — leave this tab open";
             els.extractTitle.textContent = info.message || `Reading scanned page ${info.page} of ${info.pages}`;
             if (bar) {
               bar.hidden = false;

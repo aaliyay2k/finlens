@@ -61,7 +61,7 @@ function rowsFromTextContent(items) {
 const TESS_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
 const TESS_WORKER = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js";
 const TESS_CORE = "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1";
-const TESS_LANG = "https://tessdata.projectnaptha.com/4.0.0";
+const TESS_LANG = "https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0";
 const OCR_SCALE = 2.2;
 const MAX_OCR_PAGES = 120;
 let tesseractPromise = null;
@@ -202,86 +202,104 @@ async function pdfRows(file, onProgress) {
   const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
   const pages = Math.min(doc.numPages, 220);
   const slots = [];
-  let worker = null;
-  let ocrUsed = 0;
-  let sparseCount = 0;
-  const found = { balance: false, income: false, cash: false };
-  let extraAfterCore = 0;
   try {
     for (let p = 1; p <= pages; p++) {
+      if (onProgress) {
+        onProgress({
+          phase: "scan-check",
+          page: p,
+          pages,
+          message: `Looking through page ${p} of ${pages}`
+        });
+      }
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       const sparse = pageLooksSparse(content.items);
-      let rows = rowsFromTextContent(content.items);
+      let ink = 0;
       if (sparse) {
-        sparseCount += 1;
-        if (onProgress) {
-          onProgress({
-            phase: "scan-check",
-            page: p,
-            pages,
-            message: `Checking page ${p} of ${pages} for pictures`
-          });
-        }
-        const probe = await renderPageCanvas(page, 480);
-        const worth = canvasWorthOcr(probe);
+        const probe = await renderPageCanvas(page, 420);
+        ink = canvasInkRatio(probe);
         probe.width = 0;
         probe.height = 0;
-        if (worth && ocrUsed < MAX_OCR_PAGES) {
-          if (!worker) {
-            if (onProgress) onProgress({ phase: "ocr-load", pages });
-            const Tesseract = await loadTesseract();
-            worker = await Tesseract.createWorker("eng", 1, {
-              workerPath: TESS_WORKER,
-              corePath: TESS_CORE,
-              langPath: TESS_LANG
-            });
-            try {
-              await worker.setParameters({ tessedit_pageseg_mode: "6" });
-            } catch (err) { /* ignore */ }
-          }
-          if (onProgress) {
-            onProgress({
-              phase: "ocr",
-              page: p,
-              pages,
-              message: `Reading scanned page ${p} of ${pages}`
-            });
-          }
-          const canvas = await renderPageCanvas(page, 1800);
-          const words = await ocrCanvas(worker, canvas);
-          const ocrRows = rowsFromOcrWords(words);
-          if (ocrRows.length > rows.length) {
-            rows = ocrRows;
-            ocrUsed += 1;
-          }
-          canvas.width = 0;
-          canvas.height = 0;
-        }
       }
       try { page.cleanup(); } catch (err) { /* ignore */ }
-      slots.push({ rows, sparse });
-      if (sparse && ocrUsed) {
-        const marks = pageHasStatement(rows);
+      slots.push({
+        num: p,
+        rows: rowsFromTextContent(content.items),
+        sparse,
+        ink
+      });
+    }
+
+    const scorePage = (slot) => {
+      const pos = slot.num / Math.max(pages, 1);
+      let boost = 0;
+      if (pos >= 0.2 && pos <= 0.48) boost = 0.14;
+      else if (pos >= 0.12 && pos <= 0.58) boost = 0.05;
+      return slot.ink + boost;
+    };
+    const queue = slots
+      .filter((s) => s.sparse && s.ink >= 0.02)
+      .sort((a, b) => scorePage(b) - scorePage(a))
+      .slice(0, 24);
+
+    let worker = null;
+    let ocrUsed = 0;
+    const found = { balance: false, income: false, cash: false };
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        const slot = queue[i];
+        if (!worker) {
+          if (onProgress) onProgress({ phase: "ocr-load", pages: queue.length });
+          const Tesseract = await loadTesseract();
+          worker = await Tesseract.createWorker("eng", 1, {
+            workerPath: TESS_WORKER,
+            corePath: TESS_CORE,
+            langPath: TESS_LANG
+          });
+          try {
+            await worker.setParameters({ tessedit_pageseg_mode: "6" });
+          } catch (err) { /* ignore */ }
+        }
+        if (onProgress) {
+          onProgress({
+            phase: "ocr",
+            page: i + 1,
+            pages: queue.length,
+            message: `Reading statement picture ${i + 1} of ${queue.length} (PDF page ${slot.num})`
+          });
+        }
+        const page = await doc.getPage(slot.num);
+        const canvas = await renderPageCanvas(page, 1800);
+        try { page.cleanup(); } catch (err) { /* ignore */ }
+        const words = await ocrCanvas(worker, canvas);
+        const ocrRows = rowsFromOcrWords(words);
+        canvas.width = 0;
+        canvas.height = 0;
+        if (ocrRows.length > slot.rows.length) {
+          slot.rows = ocrRows;
+          ocrUsed += 1;
+        }
+        const marks = pageHasStatement(slot.rows);
         if (marks.balance) found.balance = true;
         if (marks.income) found.income = true;
         if (marks.cash) found.cash = true;
-        if (found.balance && found.income) {
-          extraAfterCore += 1;
-          if (found.cash || extraAfterCore >= 4) break;
-        }
+        if (found.balance && found.income && (found.cash || ocrUsed >= 8)) break;
+      }
+    } finally {
+      if (worker) {
+        try { await worker.terminate(); } catch (err) { /* ignore */ }
       }
     }
+
+    const rows = [];
+    for (const slot of slots) rows.push(...slot.rows);
+    const sparseCount = slots.filter((s) => s.sparse).length;
+    const scanned = ocrUsed > 0 && sparseCount / Math.max(slots.length, 1) >= 0.35;
+    return { rows: stitchPeriodRows(rows), scanned };
   } finally {
-    if (worker) {
-      try { await worker.terminate(); } catch (err) { /* ignore */ }
-    }
     try { await doc.destroy(); } catch (err) { /* ignore */ }
   }
-  const rows = [];
-  for (const slot of slots) rows.push(...slot.rows);
-  const scanned = ocrUsed > 0 && sparseCount / Math.max(slots.length, 1) >= 0.35;
-  return { rows: stitchPeriodRows(rows), scanned };
 }
 
 const NUM_RE = /^(?:\(?-?\s*(?:₹|rs\.?|inr|usd|eur|gbp)?\s*-?[\d,]+(?:\.\d+)?\s*\)?%?|[-–—]|nil|n\.?a\.?)$/i;
