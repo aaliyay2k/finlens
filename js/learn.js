@@ -264,7 +264,7 @@ const GLOSSARY = {
   },
   "debt-equity": {
     term: "Debt-to-equity (D/E)",
-    aka: ["debt equity ratio", "de ratio", "d/e", "debt/equity", "leverage", "gearing"],
+    aka: ["debt equity ratio", "debt to equity", "de ratio", "d/e", "debt/equity", "leverage", "gearing"],
     where: "Ratio — leverage",
     plain: "How much the company has borrowed for every ₹1 the owners have put in. A measure of how leveraged the business is.",
     formula: "Total debt ÷ shareholders' equity",
@@ -435,26 +435,40 @@ function normalizeTerm(s) {
 }
 
 function findTerm(query) {
-  if (!query) return null;
-  const q = normalizeTerm(query);
-  if (!q) return null;
-  if (GLOSSARY[q]) return q;
+  const hits = findTerms(query);
+  return hits.length ? hits[0] : null;
+}
 
-  let best = null;
+function findTerms(query) {
+  if (!query) return [];
+  const q = normalizeTerm(query);
+  if (!q) return [];
+  if (GLOSSARY[q]) return [q];
+
+  const hits = [];
   for (const [key, entry] of Object.entries(GLOSSARY)) {
     const names = [entry.term.toLowerCase(), key.replace(/-/g, " "), ...(entry.aka || [])];
+    let best = 0;
     for (const name of names) {
       const n = normalizeTerm(name);
-      if (!n) continue;
-      if (q === n) return key;
-      const hit = q.includes(n) || n.includes(q);
-      if (hit) {
-        const score = Math.min(n.length, q.length) / Math.max(n.length, q.length);
-        if (score > 0.45 && (!best || score > best.score)) best = { key, score };
-      }
+      if (!n || n.length < 3) continue;
+      if (q === n) return [key];
+      if (q.includes(n)) best = Math.max(best, n.length);
     }
+    if (best >= 4) hits.push({ key, n: best });
   }
-  return best ? best.key : null;
+  hits.sort((a, b) => b.n - a.n);
+  const seen = new Set();
+  const out = [];
+  for (const h of hits) {
+    if (seen.has(h.key)) continue;
+    if (out.some((k) => k !== h.key && (GLOSSARY[k].term + " " + (GLOSSARY[k].aka || []).join(" ")).toLowerCase().includes(h.key.replace(/-/g, " ")))) {
+      continue;
+    }
+    seen.add(h.key);
+    out.push(h.key);
+  }
+  return out;
 }
 
 function guidedReading(report) {
