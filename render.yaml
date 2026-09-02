@@ -3,12 +3,11 @@ services:
     name: finlens
     runtime: node
     plan: free
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: npm start
+    buildCommand: npm install --prefix backend
+    startCommand: npm start --prefix backend
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "20"
       - key: CORS_ORIGIN
-        value: "https://aaliyay2k.github.io,http://localhost:8788,*"
+        value: "https://aaliyay2k.github.io,https://finlens-ffdc.onrender.com,*"

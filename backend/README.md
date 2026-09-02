@@ -41,4 +41,4 @@ Connected via `render.yaml` at the repo root, or manually:
 4. **Start:** `npm start`  
 5. Optional env: `MONGODB_URI`, `CORS_ORIGIN`
 
-Public URL is typically `https://finlens.onrender.com`. Free tier sleeps when idle — first request after sleep can take ~30–60s.
+Public URL: [https://finlens-ffdc.onrender.com](https://finlens-ffdc.onrender.com). Free tier sleeps when idle — first request after sleep can take ~30–60s.

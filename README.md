@@ -56,7 +56,7 @@ The Express backend serves the site and API together.
    - **Root directory:** `backend`
    - **Build:** `npm install`
    - **Start:** `npm start`
-3. After deploy, open `https://finlens.onrender.com` (or the URL Render shows).
+3. Live app + API: [https://finlens-ffdc.onrender.com](https://finlens-ffdc.onrender.com)
 
 GitHub Pages at https://aaliyay2k.github.io/finlens/ keeps working for the UI and calls the Render API when available.
 
