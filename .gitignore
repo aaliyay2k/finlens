@@ -15,3 +15,10 @@ _scratch/
 _mpl.pdf
 _pdfcheck.js
 _mpldump.json
+
+# Backend
+backend/node_modules/
+backend/data/
+backend/.env
+.env
+node_modules/

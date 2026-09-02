@@ -188,6 +188,56 @@ h1 {
   font-weight: 600;
 }
 
+.recent-analyses {
+  max-width: 640px;
+  margin: 0 auto 48px;
+  text-align: left;
+}
+.recent-title {
+  font-family: var(--serif);
+  font-size: 22px;
+  margin: 0 0 6px;
+}
+.recent-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.recent-list button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: rgba(255, 250, 252, 0.85);
+  border-radius: 14px;
+  padding: 12px 14px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--ink);
+  transition: border-color 0.15s, background 0.15s;
+}
+.recent-list button:hover {
+  border-color: #e3b7d0;
+  background: var(--accent-soft);
+}
+.recent-name {
+  display: block;
+  font-weight: 650;
+  font-size: 14px;
+}
+.recent-meta {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .feature-row {
   max-width: 1080px;
   margin: 0 auto;

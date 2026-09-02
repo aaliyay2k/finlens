@@ -248,6 +248,7 @@
           state.company = company;
           show("app");
           render(analyze(company, state.mode), true);
+          saveAnalysis(company);
         } catch (err) {
           uploadError(err.message || "The statements were read, but the report could not be built from those figures.");
         }
@@ -358,6 +359,49 @@
 
   document.body.dataset.mode = "investor";
 
+  async function saveAnalysis(company) {
+    if (!window.FinLensApi) return;
+    try {
+      await FinLensApi.save(company, state.mode);
+      loadRecent();
+    } catch {
+      /* backend optional when on static hosting */
+    }
+  }
+
+  async function loadRecent() {
+    const box = document.getElementById("recent-analyses");
+    const list = document.getElementById("recent-list");
+    if (!box || !list || !window.FinLensApi) return;
+    try {
+      const data = await FinLensApi.list(8);
+      const rows = data?.analyses || [];
+      if (!rows.length) {
+        box.hidden = true;
+        return;
+      }
+      box.hidden = false;
+      list.innerHTML = rows.map((row) => {
+        const score = row.score?.total != null ? `${row.score.total}/100` : "—";
+        const when = row.updatedAt ? new Date(row.updatedAt).toLocaleDateString() : "";
+        const meta = [row.ticker && row.ticker !== "N/A" ? row.ticker : null, score, when].filter(Boolean).join(" · ");
+        return `<li><button type="button" data-id="${row.id}"><span class="recent-name">${row.name}</span><span class="recent-meta">${meta}</span></button></li>`;
+      }).join("");
+      list.querySelectorAll("button[data-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            const full = await FinLensApi.get(btn.dataset.id);
+            if (full?.company) runExtract(full.company, `Opening ${full.name}`);
+          } catch (err) {
+            uploadError(err.message || "Could not open that saved analysis.");
+          }
+        });
+      });
+    } catch {
+      box.hidden = true;
+    }
+  }
+
   window.FinLens = {
     getReport: () => state.report,
     getMode: () => state.mode,
@@ -366,4 +410,5 @@
 
   const params = new URLSearchParams(location.search);
   if (params.get("mode") === "analyst") setMode("analyst");
+  loadRecent();
 })();

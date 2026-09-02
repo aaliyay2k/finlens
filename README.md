@@ -2,7 +2,7 @@
 
 Turn raw financial statements into insight you can act on. Upload a company's annual or quarterly numbers and FinLens explains its health, trends, alerts and peer gaps — in English, not jargon.
 
-FinLens is a static web app. No build step, no server, no API keys.
+FinLens is a static web app (HTML/CSS/JS). An optional Express backend can save analyses and serve the same scoring/chat logic over HTTP.
 
 ## What it does
 
@@ -32,9 +32,39 @@ python -m http.server 8000
 
 Handy URL parameter: `?mode=analyst`.
 
+### Optional backend
+
+To persist analyses and expose a chat/analyze API (file store by default, MongoDB if you set `MONGODB_URI`):
+
+```bash
+cd backend
+npm install
+npm run dev
+# open http://localhost:8788/
+```
+
+Details: [backend/README.md](backend/README.md).
+
 ## Deploy it
 
-Because it's a static site, any static host works.
+### App + API (Render) — recommended
+
+The Express backend serves the site and API together.
+
+1. Push this repo to GitHub (already linked as `aaliyay2k/finlens`).
+2. On [Render](https://render.com): **New → Blueprint** → select this repo (uses `render.yaml`), or **New → Web Service** with:
+   - **Root directory:** `backend`
+   - **Build:** `npm install`
+   - **Start:** `npm start`
+3. After deploy, open `https://finlens.onrender.com` (or the URL Render shows).
+
+GitHub Pages at https://aaliyay2k.github.io/finlens/ keeps working for the UI and calls the Render API when available.
+
+Optional: set `MONGODB_URI` on Render so saved analyses survive restarts (file store is wiped on free-tier redeploys).
+
+### Static-only hosts
+
+Because the frontend is static, any static host still works for UI-only use:
 
 - **GitHub Pages** — push this repo to GitHub, then set *Settings → Pages → Source* to **GitHub Actions**. The included workflow at `.github/workflows/pages.yml` publishes on every push to `main`.
 - **Netlify** — drop the folder at [app.netlify.com/drop](https://app.netlify.com/drop), or connect the repo; `netlify.toml` is already configured.
