@@ -188,6 +188,34 @@ h1 {
   font-weight: 600;
 }
 
+.demo-row {
+  max-width: 640px;
+  margin: -28px auto 40px;
+  text-align: center;
+}
+.demo-label {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.demo-actions .btn-ghost {
+  background: rgba(255, 250, 252, 0.85);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+.demo-actions .btn-ghost:hover {
+  border-color: #e3b7d0;
+  background: var(--accent-soft);
+}
+
 .recent-analyses {
   max-width: 640px;
   margin: 0 auto 48px;

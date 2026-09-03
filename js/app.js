@@ -343,6 +343,20 @@
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
   });
+  document.querySelectorAll("[data-demo]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearUploadError();
+      const key = btn.dataset.demo;
+      const company = typeof DEMOS !== "undefined" ? DEMOS[key] : null;
+      if (!company) {
+        uploadError("That sample company is not available in this build.");
+        return;
+      }
+      runExtract(JSON.parse(JSON.stringify(company)), `Opening ${company.name}`);
+    });
+  });
   document.getElementById("btn-new").addEventListener("click", () => { show("landing"); if (state.chart) state.chart.destroy(); });
   document.getElementById("brand-reset").addEventListener("click", (e) => { e.preventDefault(); show("landing"); });
   document.getElementById("brand-home").addEventListener("click", (e) => e.preventDefault());
