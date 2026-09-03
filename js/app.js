@@ -419,7 +419,11 @@
   window.FinLens = {
     getReport: () => state.report,
     getMode: () => state.mode,
-    setMode
+    setMode,
+    openCompany: (company, title) => {
+      clearUploadError();
+      runExtract(JSON.parse(JSON.stringify(company)), title || `Opening ${company.name}`);
+    }
   };
 
   const params = new URLSearchParams(location.search);

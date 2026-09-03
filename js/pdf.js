@@ -190,9 +190,9 @@ async function ocrCanvas(worker, canvas) {
 function pageHasStatement(rows) {
   const t = rows.map((r) => r.text).join(" ").toLowerCase();
   return {
-    balance: /standalone balance sheet|consolidated balance sheet|balance sheet as at/.test(t),
-    income: /statement of profit and loss|profit and loss for the year/.test(t),
-    cash: /statement of cash flows|cash flow statement/.test(t)
+    balance: /standalone balance sheet|consolidated balance sheet|balance sheet as at|statements? of financial position|consolidated balance sheets?\b/.test(t),
+    income: /statement of profit and loss|profit and loss for the year|statements? of operations|statements? of (comprehensive )?income|financial results for the (quarter|year)/.test(t),
+    cash: /statement of cash flows|cash flow statement|statements? of cash flows/.test(t)
   };
 }
 
@@ -337,7 +337,7 @@ const YEAR_RE = new RegExp(
   ")$",
   "i"
 );
-const PERIOD_PREFIX = /^(?:as at|as of|for the year ended|for the period ended|year ended|period ended|three months ended|quarter ended|ended|unaudited|audited)\s+/i;
+const PERIOD_PREFIX = /^(?:as at|as of|for the years? ended|for the year ended|for the period ended|for the three months ended|for the nine months ended|for the six months ended|years? ended|year ended|period ended|three months ended|nine months ended|six months ended|quarter ended|year to date figures for(?: the)?(?: current| previous)?(?: period)?(?: ended)?|ended|unaudited|audited)\s+/i;
 
 function cleanOcrText(text) {
   return String(text || "")
@@ -428,6 +428,72 @@ function periodYear(label) {
   return null;
 }
 
+/** Classify a BSE/NSE Reg-33 or SEC column so mixed quarter/YTD/annual grids can be thinned. */
+function classifyPeriodColumn(label) {
+  const raw = cleanCell(label).toLowerCase();
+  const year = periodYear(label);
+  let kind = "annual";
+  if (/\b(?:three months|3 months|quarter ended|q[1-4]\b)/.test(raw)) kind = "quarter";
+  else if (/\b(?:year to date|nine months|six months|half[- ]years?|ytd)\b/.test(raw)) kind = "ytd";
+  else if (/\b(?:as at|as of)\b/.test(raw) && !/\b(?:year|period|months) ended\b/.test(raw)) kind = "asof";
+  else if (/\b(?:years? ended|for the year|twelve months|annual)\b/.test(raw)) kind = "annual";
+  else if (/\b(?:mar(?:ch)?|31[\/\-.]0?3|0?3[\/\-.]31)\b/.test(raw) && year) kind = "annual";
+  else if (/\b(?:dec(?:ember)?|31[\/\-.]12|12[\/\-.]31)\b/.test(raw) && year) kind = "annual";
+  return {
+    kind,
+    year,
+    corresponding: /\b(?:corresponding|previous year|preceding)\b/.test(raw),
+    key: `${kind}:${year == null ? normalizePeriod(label) : year}`
+  };
+}
+
+function uniquePeriodColumns(cols) {
+  const seen = new Set();
+  const out = [];
+  for (const col of cols) {
+    const id = col.meta.key;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(col);
+  }
+  return out;
+}
+
+/**
+ * Reg-33 packs mix 3M / YTD / year-ended columns. Prefer one comparable family
+ * (annual/as-of, else quarters, else YTD) so FinLens gets clean YoY pairs.
+ * Returns columns in visual left-to-right order.
+ */
+function selectComparableColumns(hits) {
+  if (!hits || hits.length < 2) return hits || [];
+  const classified = hits
+    .map((h) => ({ ...h, meta: classifyPeriodColumn(h.text) }))
+    .sort((a, b) => a.center - b.center);
+  const byKind = (kind) => uniquePeriodColumns(classified.filter((c) => c.meta.kind === kind));
+
+  const annual = uniquePeriodColumns([...byKind("annual"), ...byKind("asof")])
+    .sort((a, b) => a.center - b.center);
+  if (annual.length >= 2) return annual.slice(0, 4);
+
+  const quarters = byKind("quarter").sort((a, b) => a.center - b.center);
+  if (quarters.length >= 2) {
+    // Prefer current quarter + corresponding prior-year quarter when both exist.
+    const current = quarters.filter((c) => !c.meta.corresponding);
+    const prior = quarters.filter((c) => c.meta.corresponding);
+    if (current.length && prior.length) {
+      const pair = uniquePeriodColumns([current[0], prior[prior.length - 1]])
+        .sort((a, b) => a.center - b.center);
+      if (pair.length >= 2) return pair;
+    }
+    return quarters.slice(0, 4);
+  }
+
+  const ytd = byKind("ytd").sort((a, b) => a.center - b.center);
+  if (ytd.length >= 2) return ytd.slice(0, 4);
+
+  return uniquePeriodColumns(classified).sort((a, b) => a.center - b.center).slice(0, 4);
+}
+
 function isYearCell(text) {
   const raw = cleanCell(text);
   const norm = normalizePeriod(text);
@@ -476,7 +542,7 @@ function stitchPeriodRows(rows) {
   for (let i = 1; i < out.length; i++) {
     const prev = out[i - 1];
     const cur = out[i];
-    const prevCue = /as at|for the year|year ended|period ended|three months|quarter/i.test(prev.text);
+    const prevCue = /as at|for the year|years ended|year ended|period ended|three months|quarter|year to date|december|march/i.test(prev.text);
     const hits = yearHits(cur);
     if (hits.length < 2 || !prevCue) continue;
     const cues = prev.cells.filter((c) => /as at|ended|year|period/i.test(c.text));
@@ -504,8 +570,10 @@ function headerCandidates(rows) {
       if (opening !== -1) hits = hits.filter((_, i) => i !== opening);
     }
     if (hits.length < 2) return;
+    hits = selectComparableColumns(hits);
+    if (hits.length < 2) return;
     const labels = hits.map((c) => c.text);
-    if (new Set(labels).size !== labels.length) return;
+    if (new Set(labels.map((t) => classifyPeriodColumn(t).key)).size < 2) return;
     const years = labels.map(periodYear);
     if (years.filter((y) => y != null).length < 2) return;
     const descending = years.every((y) => y != null) && years.every((y, i) => i === 0 || y <= years[i - 1]);
@@ -516,6 +584,7 @@ function headerCandidates(rows) {
       reversed: descending,
       labels: descending ? [...labels].reverse() : labels,
       centers,
+      kinds: (descending ? [...hits].reverse() : hits).map((c) => classifyPeriodColumn(c.text).kind),
       tolerance: Math.max(18, (gaps.length ? Math.min(...gaps) : 40) * 0.55)
     });
   });
@@ -547,11 +616,13 @@ const CURRENCY_HINTS = [
 function detectUnits(rows, nearIndex) {
   const head = rows.map((r) => r.text.toLowerCase()).join(" ");
   const near = nearIndex != null ? nearbyText(rows, nearIndex, 16) : "";
-  const declared = (head.match(/\([^)]{0,80}(?:lakhs?|lacs?|crores?|\bcr\b|millions?|billions?|thousands?)[^)]{0,24}\)/gi) || []).join(" ");
+  const declared = (head.match(/\([^)]{0,100}(?:lakhs?|lacs?|crores?|\bcr\b|millions?|billions?|thousands?)[^)]{0,40}\)/gi) || []).join(" ");
   const scopes = [
     near,
     declared,
     (head.match(/\(\s*(?:rs\.?|₹|inr)?\s*in\s+(?:lakhs?|lacs?|crores?|millions?|billions?|thousands?)\s*\)/g) || []).join(" "),
+    (head.match(/\(\s*in\s+millions?(?:,|\s+of|\s+except)[^)]{0,60}\)/g) || []).join(" "),
+    (head.match(/\(\s*in\s+thousands?(?:\s+of|\s*,)?[^)]{0,60}\)/g) || []).join(" "),
     (head.match(/\(?\s*(?:all )?(?:amounts?|figures?|rs|₹|\$|€|£)[^)]{0,80}?(?:in|:)\s[^)]{0,60}\)?/g) || []).join(" "),
     head
   ];
@@ -561,6 +632,9 @@ function detectUnits(rows, nearIndex) {
     const hit = CURRENCY_HINTS.find((c) => c.re.test(scope));
     if (hit) { currency = hit.code; break; }
   }
+  if (/\b(?:form\s*10-?k|united states securities|u\.s\. gaap|sec\b)/i.test(head) && currency === "INR") {
+    currency = "USD";
+  }
 
   let sourceScale = null;
   const unitBlob = `${near} ${declared}`.toLowerCase();
@@ -568,6 +642,10 @@ function detectUnits(rows, nearIndex) {
     sourceScale = 1e5;
   } else if (/\b(?:amount|figures?|rs\.?|₹)\s+in\s+crores?\b/.test(unitBlob)) {
     sourceScale = 1e7;
+  } else if (/\bin\s+millions?(?:,|\s+of|\s+except|\))/i.test(unitBlob) || /\bin\s+millions?(?:,|\s+of|\s+except|\))/i.test(head)) {
+    sourceScale = 1e6;
+  } else if (/\bin\s+thousands?(?:\s+of|\s*,|\))/i.test(unitBlob) || /\bthousands of (?:u\.?s\.?\s*)?dollars\b/i.test(head)) {
+    sourceScale = 1e3;
   } else {
     for (const scope of scopes) {
       const hit = MAGNITUDES.find((m) => m.re.test(scope));
@@ -581,16 +659,16 @@ function detectUnits(rows, nearIndex) {
 }
 
 const FIELDS = [
-  { key: "revenue", group: "income", allowZero: true, patterns: [/revenue from operations/, /^net sales\b/, /^(gross )?turnover\b/, /^revenue from ops/, /^revenues?$/] },
-  { key: "totalIncome", group: "income", patterns: [/total (revenue|income)/] },
-  { key: "otherIncome", group: "income", allowZero: true, patterns: [/^other income\b/] },
-  { key: "cogs", group: "income", allowZero: true, patterns: [/cost of goods sold/, /cost of materials consumed/, /cost of materials/, /cost of (sales|revenue)/, /^raw material/, /^material (cost|consumed)/, /contracting and material/, /purchases? of power/, /power and transmission/] },
+  { key: "revenue", group: "income", allowZero: true, patterns: [/revenue from operations/, /total income from operations/, /^net sales\b/, /^(gross )?turnover\b/, /^revenue from ops/, /sales and services/, /total net sales/, /^net revenue\b/, /^revenues?$/] },
+  { key: "totalIncome", group: "income", patterns: [/total (revenue|income)(?! from operations)/, /^total income\b/] },
+  { key: "otherIncome", group: "income", allowZero: true, patterns: [/^other income\b/, /^other revenues?\b/] },
+  { key: "cogs", group: "income", allowZero: true, patterns: [/cost of goods sold/, /cost of products? sold/, /cost of services?( sold)?/, /cost of revenues?/, /cost of materials consumed/, /cost of materials/, /cost of (sales|revenue)/, /^raw material/, /^material (cost|consumed)/, /contracting and material/, /purchases? of power/, /power and transmission/, /purchases? of stock[- ]in[- ]trade/] },
   { key: "grossProfit", group: "income", patterns: [/^gross (profit|margin)\b/] },
-  { key: "operatingProfit", group: "income", patterns: [/operating profit/, /\bebit\b/, /profit before interest and tax/, /^pbit\b/, /operating income/, /\bebitda\b/, /from operations before exceptional/, /profit.{0,24}from operations/] },
+  { key: "operatingProfit", group: "income", patterns: [/operating profit/, /\bebit\b/, /profit before interest and tax/, /^pbit\b/, /income \(loss\) from operations/, /income from operations/, /loss from operations/, /operating income \(loss\)/, /operating income/, /\bebitda\b/, /from operations before exceptional/, /profit.{0,24}from operations/] },
   { key: "interest", group: "income", allowZero: true, patterns: [/finance costs?/, /interest (expense|cost|and finance)/, /finance charges/, /^interest expense\b/] },
-  { key: "pbt", group: "income", patterns: [/profit before tax/, /profit.{0,40}before (exceptional|tax)/, /^pbt\b/, /profit\/?\s*\(loss\) before/] },
-  { key: "tax", group: "income", allowZero: true, patterns: [/tax expense/, /^(current )?tax\b/, /provision for tax/, /taxes for earlier/] },
-  { key: "netProfit", group: "income", patterns: [/profit for the (year|period)/, /profit.{0,18}for the (year|period)/, /profit after tax/, /profit.{0,24}after tax/, /^net profit\b/, /^pat\b/, /net income/, /profit \/ \(loss\) for the/, /total comprehensive income/] },
+  { key: "pbt", group: "income", patterns: [/profit before tax/, /profit\/?\s*\(loss\) before tax/, /profit.{0,40}before (exceptional|tax)/, /^pbt\b/, /income \(loss\) before (income )?tax/, /earnings before (income )?tax/] },
+  { key: "tax", group: "income", allowZero: true, patterns: [/tax expense/, /^(current )?tax\b/, /provision for tax/, /taxes for earlier/, /provision for income taxes/, /income tax expense/] },
+  { key: "netProfit", group: "income", patterns: [/net profit\s*\/?\s*\(loss\) for the period after tax/, /profit\s*\/?\s*\(loss\) for the period after tax/, /net profit\s*\/?\s*\(loss\) for the period/, /profit for the (year|period)/, /profit.{0,18}for the (year|period)/, /profit after tax/, /profit.{0,24}after tax/, /^net profit\b/, /^pat\b/, /net income \(loss\)/, /^net income\b/, /net earnings/, /profit \/ \(loss\) for the/] },
 
   { key: "cash", group: "balance", allowZero: true, patterns: [/cash and cash equivalents/, /cash & cash equivalents/, /cash and bank/, /^cash on hand/, /^cash\b/] },
   { key: "receivables", group: "balance", allowZero: true, patterns: [/trade receivables/, /accounts receivable/, /sundry debtors/, /^debtors\b/, /^receivables\b/] },
@@ -598,13 +676,13 @@ const FIELDS = [
   { key: "currentAssets", group: "balance", patterns: [/total current assets/, /^current assets\b/] },
   { key: "totalAssets", group: "balance", patterns: [/total assets/, /total assets\s*\(/] },
   { key: "currentLiabilities", group: "balance", patterns: [/total current liabilities/, /^current liabilities\b/] },
-  { key: "totalDebt", group: "balance", allowZero: true, patterns: [/total (borrowings|debt)/, /current borrowings/, /^borrowings\b/, /^long[- ]term borrowings/, /^loans? funds?\b/, /short[- ]term borrowings/] },
-  { key: "equity", group: "balance", patterns: [/total equity\b/, /shareholders?'?s? (equity|funds)/, /stakeholders?'?s? equity/, /^net worth\b/, /equity and (other )?reserves/, /^total (shareholders|share holders)/] },
+  { key: "totalDebt", group: "balance", allowZero: true, patterns: [/total (borrowings|debt)/, /long[- ]term debt/, /current borrowings/, /^borrowings\b/, /^long[- ]term borrowings/, /^loans? funds?\b/, /short[- ]term borrowings/] },
+  { key: "equity", group: "balance", patterns: [/total equity\b/, /total stockholders?'?s? equity/, /total shareholders?'?s? equity/, /shareholders?'?s? (equity|funds)/, /stockholders?'?s? equity/, /stakeholders?'?s? equity/, /^net worth\b/, /equity and (other )?reserves/, /^total (shareholders|share holders)/] },
 
-  { key: "operating", group: "cashflow", patterns: [/net cash.{0,40}operating/, /cash (flow|generated)? ?(from|in) operating activities/, /^operating activities\b/, /cash generated from operations/] },
-  { key: "investing", group: "cashflow", patterns: [/net cash.{0,40}investing/, /cash (flow)? ?(from|in) investing activities/, /^investing activities\b/] },
-  { key: "financing", group: "cashflow", patterns: [/net cash.{0,40}financing/, /cash (flow)? ?(from|in) financing activities/, /^financing activities\b/] },
-  { key: "capex", group: "cashflow", allowZero: true, patterns: [/purchase of (property|plant|fixed assets|tangible)/, /capital expenditure/, /^capex\b/, /additions to (property|fixed assets)/, /payments? for (property|fixed assets)/] }
+  { key: "operating", group: "cashflow", patterns: [/net cash.{0,40}operating/, /cash (flow|generated)? ?(from|in|provided by) operating activities/, /^operating activities\b/, /cash generated from operations/, /net cash provided by operating/] },
+  { key: "investing", group: "cashflow", patterns: [/net cash.{0,40}investing/, /cash (flow)? ?(from|in|used in) investing activities/, /^investing activities\b/, /net cash used in investing/] },
+  { key: "financing", group: "cashflow", patterns: [/net cash.{0,40}financing/, /cash (flow)? ?(from|in|used in|provided by) financing activities/, /^financing activities\b/, /net cash (used in|provided by) financing/] },
+  { key: "capex", group: "cashflow", allowZero: true, patterns: [/purchase of (property|plant|fixed assets|tangible)/, /purchases of property and equipment/, /capital expenditure/, /^capex\b/, /additions to (property|fixed assets)/, /payments? for (property|fixed assets)/] }
 ];
 
 function labelOf(row) {
@@ -766,12 +844,12 @@ function guessIndustry(rows) {
 }
 
 function guessName(rows, fallback) {
-  const skip = /stock exchange|listing department|securities and exchange|registrar of companies|depository|ministry of|board of directors present/i;
+  const skip = /stock exchange|listing department|securities and exchange|registrar of companies|depository|ministry of|board of directors present|commission file|washington,? d\.?c|form 10-?k|united states securities|exact name of registrant/i;
   const votes = new Map();
   for (const row of rows.slice(0, 200)) {
     const t = row.text.trim().replace(/\s+/g, " ");
-    if (!/\b(limited|ltd\.?|plc|inc\.?)\b/i.test(t) || t.length > 90 || skip.test(t)) continue;
-    if (/auditor|secretary|director|annexure|statement/i.test(t) && !/formerly known as/i.test(t)) continue;
+    if (!/\b(limited|ltd\.?|plc|inc\.?|corp\.?|corporation|company)\b/i.test(t) || t.length > 90 || skip.test(t)) continue;
+    if (/auditor|secretary|director|annexure|statement|registrant/i.test(t) && !/formerly known as/i.test(t)) continue;
     const key = t.replace(/[,.]$/, "");
     votes.set(key, (votes.get(key) || 0) + 1);
   }
@@ -786,13 +864,13 @@ function guessName(rows, fallback) {
   if (best) return best;
   for (const row of rows.slice(0, 80)) {
     const t = row.text.trim();
-    if (/\b(limited|ltd\.?|plc|inc\.?|llp|private)\b/i.test(t) && t.length <= 80 && !skip.test(t) && !/auditor|secretary|director|annexure|statement/i.test(t)) {
+    if (/\b(limited|ltd\.?|plc|inc\.?|llp|private|corp\.?|corporation)\b/i.test(t) && t.length <= 80 && !skip.test(t) && !/auditor|secretary|director|annexure|statement/i.test(t)) {
       return t.replace(/\s+/g, " ").replace(/[,.]$/, "");
     }
   }
   for (const row of rows.slice(0, 12)) {
     const t = row.text.trim();
-    if (t.length >= 4 && t.length <= 60 && /^[A-Za-z][A-Za-z&.\-\s]+$/.test(t) && !/statement|balance|sheet|report|annual|consolidated|standalone|income|cash flow/i.test(t)) {
+    if (t.length >= 4 && t.length <= 60 && /^[A-Za-z][A-Za-z&.\-\s]+$/.test(t) && !/statement|balance|sheet|report|annual|consolidated|standalone|income|cash flow|form 10/i.test(t)) {
       return t.replace(/\s+/g, " ");
     }
   }
@@ -812,19 +890,22 @@ function statementBoost(rows, header) {
   let n = 0;
   if (/financial performance|key highlights of standalone|highlights of (standalone )?financial/.test(t)) n += 45;
   if (/amount recognised in balance sheet|gratuity|plan assets|defined benefit|fair value of plan/.test(t)) n -= 120;
-  if (/statement of profit|profit and loss for the|statement of profit and loss/.test(t)) n += 90;
-  if (/balance sheet as at|standalone balance sheet|consolidated balance sheet/.test(t)) n += 90;
+  if (/statement of profit|profit and loss for the|statement of profit and loss|statements? of operations|statements? of (comprehensive )?income/.test(t)) n += 90;
+  if (/balance sheet as at|standalone balance sheet|consolidated balance sheet|statements? of financial position|consolidated balance sheets?\b/.test(t)) n += 90;
   else if (/\bbalance sheet\b/.test(t) && /\bparticulars\b/.test(t) && !/recognised in/.test(t)) n += 50;
-  if (/cash flow statement|statement of cash flows/.test(t)) n += 70;
+  if (/cash flow statement|statement of cash flows|statements? of cash flows/.test(t)) n += 70;
+  if (/regulation\s*33|financial results for the (quarter|year)|unaudited financial results|audited financial results/.test(t)) n += 28;
+  if (/form\s*10-?k|item\s*8|united states securities|u\.s\. gaap/.test(t)) n += 22;
   if (/\bparticulars\b/.test(t)) n += 12;
   if (/\bnote\b/.test(t)) n += 8;
   if (header.centers.length >= 2 && header.centers.length <= 4) n += 20;
   if (header.centers.length >= 8) n -= 30;
+  if (header.kinds && header.kinds.every((k) => k === header.kinds[0])) n += 15;
   return n;
 }
 
 function periodKey(header) {
-  return header.labels.map(periodYear).join(",");
+  return header.labels.map((label) => classifyPeriodColumn(label).key).join("|");
 }
 
 function bandEndFor(header, headerIndices, rows) {
@@ -849,10 +930,21 @@ function mergeFound(found, source, extra, extraSource) {
 }
 
 function displayPeriod(label) {
-  const y = periodYear(label);
+  const meta = classifyPeriodColumn(label);
+  const y = meta.year;
   const s = normalizePeriod(label);
+  if (meta.kind === "quarter" && y) {
+    const q = s.match(/\bq\s?([1-4])\b/i) || label.match(/\bq\s?([1-4])\b/i);
+    if (q) return `Q${q[1]} FY${String(y).slice(-2)}`;
+    if (/jun|30[\/\-.]0?6|0?6[\/\-.]30/i.test(s)) return `Q1 FY${String(y).slice(-2)}`;
+    if (/sep|30[\/\-.]0?9|0?9[\/\-.]30/i.test(s)) return `Q2 FY${String(y).slice(-2)}`;
+    if (/dec|31[\/\-.]12|12[\/\-.]31/i.test(s)) return `Q3 FY${String(y).slice(-2)}`;
+    if (/mar|31[\/\-.]0?3|0?3[\/\-.]31/i.test(s)) return `Q4 FY${String(y).slice(-2)}`;
+    return `Q FY${String(y).slice(-2)}`;
+  }
   if (y && /mar/i.test(s)) return "FY" + String(y).slice(-2);
   if (y && /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(s)) return "FY" + String(y).slice(-2);
+  if (y && /dec/i.test(s) && meta.kind === "annual") return String(y);
   if (s && s.length <= 12) return s;
   return y ? String(y) : label;
 }
@@ -933,19 +1025,19 @@ function parsePdfRows(rows, fileName) {
 
   const incomeItem = clusters.flat().find((i) => i.found.netProfit || i.found.revenue || i.found.totalIncome);
   const axis = (incomeItem && incomeItem.header) || (best && best[0].header);
-  const targetYears = axis ? axis.labels.map(periodYear) : [];
+  const targetKeys = axis ? axis.labels.map((label) => classifyPeriodColumn(label).key) : [];
   const found = {};
   const source = {};
   for (const cluster of clusters) {
     const maxBoost = Math.max(...cluster.map((i) => i.boost || 0), 0);
     if (best && cluster !== best && maxBoost < 40) continue;
     for (const item of cluster) {
-      const fromYears = item.header.labels.map(periodYear);
+      const fromKeys = item.header.labels.map((label) => classifyPeriodColumn(label).key);
       const projected = {};
       const projectedSource = {};
       for (const [k, vals] of Object.entries(item.found)) {
-        const aligned = targetYears.map((y) => {
-          const idx = fromYears.indexOf(y);
+        const aligned = targetKeys.map((key) => {
+          const idx = fromKeys.indexOf(key);
           return idx === -1 ? 0 : vals[idx];
         });
         if (!hasSignal(aligned)) continue;
@@ -1011,9 +1103,15 @@ function parsePdfRows(rows, fileName) {
   const capex = found.capex ? scaled(found.capex).map((v) => Math.abs(v)) : (estimated.push("capex"), investing.map((v) => Math.abs(v)));
 
   const extracted = FIELDS.filter((f) => found[f.key]).length;
+  const blob = rows.slice(0, 120).map((r) => r.text).join(" ").toLowerCase();
+  let filing = "PDF";
+  if (/form\s*10-?k|item\s*8|united states securities/.test(blob)) filing = "SEC 10-K";
+  else if (/regulation\s*33|financial results for the quarter|bse limited|national stock exchange/.test(blob)) filing = "BSE/NSE results";
+  else if (/statement of profit and loss|standalone balance sheet|consolidated balance sheet/.test(blob)) filing = "Indian annual report";
+  const kindNote = primary.kinds && primary.kinds[0] === "quarter" ? " · comparable quarter columns" : "";
   const note = estimated.length
-    ? `Extracted from PDF · ${extracted} lines read, ${estimated.length} estimated`
-    : `Extracted from PDF · ${extracted} lines read`;
+    ? `Extracted from ${filing}${kindNote} · ${extracted} lines read, ${estimated.length} estimated`
+    : `Extracted from ${filing}${kindNote} · ${extracted} lines read`;
 
   return {
     name: guessName(rows, fileName.replace(/\.pdf$/i, "")),

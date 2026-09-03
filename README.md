@@ -84,16 +84,20 @@ One row per reporting period, oldest first. Figures in ₹ crore.
 
 PDFs are read for real. `js/pdf.js` pulls the positioned text out of the file with pdf.js, rebuilds the table rows, then:
 
-- finds the column headers (`FY24`, `2023-24`, `Mar-24`, `Q3FY25`) and reverses them when the latest year is printed first;
+- finds the column headers (`FY24`, `2023-24`, `Mar-24`, `Q3FY25`, `Years Ended December 31, 2024`) and reverses them when the latest year is printed first;
+- **BSE/NSE Regulation 33** packs: picks comparable columns from mixed 3M / YTD / year-ended grids (prefers year-ended pairs, else corresponding quarters);
+- **SEC Form 10-K**: recognises Statements of Operations / Financial Position / Cash Flows, US GAAP line labels, and `(In millions, except per share data)` scaling to USD millions;
 - reads each figure from under its own column, so a `Note` reference column doesn't shift the row;
-- handles `(1,240)` negatives, `₹` symbols and dashes for nil;
-- rescales `Rs. in lakhs`, `in millions` or `in thousands` to ₹ crore;
+- handles `(1,240)` negatives, `₹` / `$` symbols and dashes for nil;
+- rescales `Rs. in lakhs`, `Rs. in crores`, `in millions` or `in thousands` into the display unit;
 - derives what it can — COGS from gross profit, PAT from profit before tax less tax, EBIT from PBT plus finance costs;
 - names the company from the title page and picks the closest peer group from the document text.
 
 The header line under the company name says how many statement lines were read and how many had to be estimated, so you always know how much of the report is measured rather than inferred.
 
-Scanned PDFs contain images, not text, so nothing can be extracted from them — FinLens says so plainly instead of showing figures that aren't yours. Same for a PDF with no statement table. Use the CSV template in those cases.
+Text PDFs from exchanges and EDGAR work best. Scanned (picture) PDFs use in-browser OCR — slower, and figures can be less exact. If no statement table is found, FinLens says so plainly; use the CSV template in that case.
+
+Parser fixtures: `node _verify_parser.js`
 
 ## Layout
 
