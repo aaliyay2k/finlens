@@ -164,6 +164,50 @@ h1 {
   font-weight: 800;
 }
 
+.balance-alert-slot {
+  max-width: 1100px;
+  margin: 0 auto 8px;
+  padding: 0 24px;
+}
+.balance-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--warn-soft);
+  border: 1px solid #f5d9a8;
+  border-left: 5px solid var(--warn);
+  border-radius: 12px;
+  color: #7a4b0a;
+}
+.balance-alert-copy {
+  flex: 1;
+  min-width: 0;
+}
+.balance-alert-title {
+  display: block;
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 4px;
+  color: var(--warn);
+}
+.balance-alert-msg {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #8a5a16;
+}
+.balance-alert-close {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--warn);
+  padding: 0 4px;
+  font-family: inherit;
+}
+
 .btn {
   border: 0;
   cursor: pointer;

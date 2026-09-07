@@ -28,6 +28,7 @@
     els.landing.hidden = view !== "landing";
     els.extract.hidden = view !== "extract";
     els.app.hidden = view !== "app";
+    if (view !== "app") clearBalanceAlert();
   }
 
   function setMode(mode) {
@@ -201,6 +202,130 @@
     document.getElementById("stmt-table").innerHTML = head + `<tbody>${body}</tbody>`;
   }
 
+  function parseAmount(val) {
+    if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+    if (typeof val === "string") {
+      const cleaned = val.replace(/[^0-9.-]/g, "");
+      const parsed = parseFloat(cleaned);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  }
+
+  function latestValue(val) {
+    if (Array.isArray(val)) return val.length ? val[val.length - 1] : 0;
+    return val;
+  }
+
+  function clearBalanceAlert() {
+    const slot = document.getElementById("balance-alert-slot");
+    if (slot) {
+      slot.innerHTML = "";
+      slot.hidden = true;
+    }
+    const orphan = document.getElementById("finlens-balance-alert");
+    if (orphan) orphan.remove();
+  }
+
+  /**
+   * Injects a clean alert banner into the top of the FinLens report.
+   * @param {{ type?: string, title: string, message: string }} alert
+   */
+  function displayAlertBanner({ type = "warning", title, message }) {
+    clearBalanceAlert();
+    const slot = document.getElementById("balance-alert-slot") || document.querySelector("main.report");
+    if (!slot) return;
+
+    const banner = document.createElement("div");
+    banner.id = "finlens-balance-alert";
+    banner.className = `balance-alert balance-alert-${type}`;
+    banner.setAttribute("role", "alert");
+    banner.innerHTML = `
+      <div class="balance-alert-copy">
+        <strong class="balance-alert-title"></strong>
+        <span class="balance-alert-msg"></span>
+      </div>
+      <button type="button" class="balance-alert-close" aria-label="Dismiss alert">&times;</button>
+    `;
+    banner.querySelector(".balance-alert-title").textContent = title;
+    banner.querySelector(".balance-alert-msg").textContent = message;
+    banner.querySelector(".balance-alert-close").addEventListener("click", () => clearBalanceAlert());
+
+    if (slot.id === "balance-alert-slot") {
+      slot.hidden = false;
+      slot.appendChild(banner);
+    } else {
+      slot.prepend(banner);
+    }
+  }
+
+  /**
+   * Verifies Balance Sheet integrity and renders a warning if Assets != Liabilities + Equity.
+   * @param {Object} parsedData - Report or company object from FinLens.
+   */
+  function verifyBalanceSheetIntegrity(parsedData) {
+    const company = parsedData?.company || parsedData || {};
+    const bs = company.balance || company.balanceSheet || company.balance_sheet || {};
+    const est = company.estimatedFields || [];
+
+    const totalAssets = parseAmount(
+      latestValue(bs.totalAssets) ?? bs.total_assets ?? bs["Total Assets"]
+    );
+
+    let totalLiabEquity = parseAmount(
+      latestValue(bs.totalLiabilitiesAndEquity) ??
+        latestValue(bs.totalLiabilitiesAndStockholdersEquity) ??
+        bs.total_liabilities_and_equity ??
+        bs["Total Liabilities and Equity"] ??
+        bs["Total Liabilities & Stockholders' Equity"]
+    );
+
+    let explicit = totalLiabEquity > 0;
+    if (!explicit) {
+      // FinLens ledger proxy — skip when lines were estimated (proxy would false-alarm).
+      if (
+        est.includes("totalAssets") ||
+        est.includes("equity") ||
+        est.includes("currentLiabilities") ||
+        est.includes("totalDebt")
+      ) {
+        clearBalanceAlert();
+        return;
+      }
+      const equity = parseAmount(latestValue(bs.equity));
+      const currentLiab = parseAmount(latestValue(bs.currentLiabilities));
+      const debt = parseAmount(latestValue(bs.totalDebt));
+      if (!(equity || currentLiab || debt) || !(totalAssets > 0)) {
+        clearBalanceAlert();
+        return;
+      }
+      totalLiabEquity = equity + currentLiab + debt;
+    }
+
+    if (!(totalAssets > 0 && totalLiabEquity > 0)) {
+      clearBalanceAlert();
+      return;
+    }
+
+    const discrepancy = Math.abs(totalAssets - totalLiabEquity);
+    // Explicit L+E line: 0.5% rounding band. Proxy sum: 35% (incomplete liabilities coverage).
+    const threshold = totalAssets * (explicit ? 0.005 : 0.35);
+
+    if (discrepancy > threshold) {
+      const fmtAmt = (n) =>
+        (typeof fmt !== "undefined" && fmt.amt)
+          ? fmt.amt(n)
+          : n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+      displayAlertBanner({
+        type: "warning",
+        title: "Balance Sheet Imbalance Detected",
+        message: `Total Assets (${fmtAmt(totalAssets)}) do not match Total Liabilities & Equity (${fmtAmt(totalLiabEquity)}). Solvency and leverage metrics should be treated as an unverified draft.`
+      });
+    } else {
+      clearBalanceAlert();
+    }
+  }
+
   function render(report, withScroll) {
     state.report = report;
     const c = report.company;
@@ -227,6 +352,7 @@
     renderFlags(report.flags);
     renderPeers(report);
     renderStmt(report, state.stmt);
+    verifyBalanceSheetIntegrity(report);
     if (window.FinLensChat) window.FinLensChat.onReport();
     if (withScroll) window.scrollTo({ top: 0, behavior: "instant" });
   }
