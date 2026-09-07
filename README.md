@@ -87,9 +87,13 @@ PDFs are read for real. `js/pdf.js` pulls the positioned text out of the file wi
 - finds the column headers (`FY24`, `2023-24`, `Mar-24`, `Q3FY25`, `Years Ended December 31, 2024`) and reverses them when the latest year is printed first;
 - **BSE/NSE Regulation 33** packs: picks comparable columns from mixed 3M / YTD / year-ended grids (prefers year-ended pairs, else corresponding quarters);
 - **SEC Form 10-K**: recognises Statements of Operations / Financial Position / Cash Flows, US GAAP line labels, and `(In millions, except per share data)` scaling to USD millions;
+- **Fuzzy label recovery**: maps non-standard names (e.g. “Total Turnover”) to a taxonomy via Levenshtein match ≥ 85%;
+- **Long-filing pre-filter**: for large PDFs, keeps cover pages plus pages near statement anchors so buried Item 8 tables are found without scanning every page into the ledger;
+- **Sub-item indent filter**: indented “of which / comprising” rows are skipped so nested notes don’t distort primary balances;
 - reads each figure from under its own column, so a `Note` reference column doesn't shift the row;
-- handles `(1,240)` negatives, `₹` / `$` symbols and dashes for nil;
+- handles `(1,240)` and trailing-minus negatives, `₹` / `$` symbols and dashes for nil;
 - rescales `Rs. in lakhs`, `Rs. in crores`, `in millions` or `in thousands` into the display unit;
+- multi-tier waterfall: text extract → OCR for sparse/scanned pages → looser fuzzy retry when too many lines would otherwise be estimated;
 - derives what it can — COGS from gross profit, PAT from profit before tax less tax, EBIT from PBT plus finance costs;
 - names the company from the title page and picks the closest peer group from the document text.
 

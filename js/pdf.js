@@ -196,6 +196,50 @@ function pageHasStatement(rows) {
   };
 }
 
+const STATEMENT_ANCHORS = [
+  /consolidated statements? of operations/i,
+  /consolidated statements? of (comprehensive )?income/i,
+  /statements? of operations/i,
+  /statements? of financial position/i,
+  /consolidated balance sheets?/i,
+  /consolidated statements? of cash flows/i,
+  /statement of profit and loss/i,
+  /standalone balance sheet|consolidated balance sheet/i,
+  /cash flow statement|statement of cash flows/i,
+  /financial results for the (quarter|year)/i,
+  /unaudited financial results|audited financial results/i,
+  /item\s*8[\.\s].{0,40}financial statements/i
+];
+
+function pageAnchorScore(text) {
+  let n = 0;
+  for (const re of STATEMENT_ANCHORS) if (re.test(text)) n += 1;
+  return n;
+}
+
+function findAnchorPages(slots) {
+  const hits = [];
+  for (const slot of slots) {
+    const t = slot.rows.map((r) => r.text).join(" ");
+    const score = pageAnchorScore(t);
+    if (score) hits.push({ num: slot.num, score });
+  }
+  return hits.sort((a, b) => b.score - a.score);
+}
+
+/** For long 10-K / AR packs, keep cover + ± around statement anchors only. */
+function pageKeepSet(numPages, anchors) {
+  if (numPages <= 40 || !anchors.length) return null;
+  const keep = new Set([1, 2, 3, 4]);
+  for (const a of anchors.slice(0, 12)) {
+    for (let d = -2; d <= 4; d++) {
+      const n = a.num + d;
+      if (n >= 1 && n <= numPages) keep.add(n);
+    }
+  }
+  return keep;
+}
+
 async function pdfRows(file, onProgress) {
   const pdfjsLib = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
@@ -227,19 +271,29 @@ async function pdfRows(file, onProgress) {
         num: p,
         rows: rowsFromTextContent(content.items),
         sparse,
-        ink
+        ink,
+        anchorScore: 0
       });
     }
 
+    const anchors = findAnchorPages(slots);
+    for (const slot of slots) {
+      const hit = anchors.find((a) => a.num === slot.num);
+      slot.anchorScore = hit ? hit.score : 0;
+    }
+    const keep = pageKeepSet(pages, anchors);
+    const anchorNums = new Set(anchors.map((a) => a.num));
+
     const scorePage = (slot) => {
       const pos = slot.num / Math.max(pages, 1);
-      let boost = 0;
-      if (pos >= 0.2 && pos <= 0.48) boost = 0.14;
-      else if (pos >= 0.12 && pos <= 0.58) boost = 0.05;
+      let boost = slot.anchorScore * 0.35;
+      if (pos >= 0.2 && pos <= 0.48) boost += 0.14;
+      else if (pos >= 0.12 && pos <= 0.58) boost += 0.05;
+      if (anchorNums.has(slot.num)) boost += 0.4;
       return slot.ink + boost;
     };
     const queue = slots
-      .filter((s) => s.sparse && s.ink >= 0.02)
+      .filter((s) => s.sparse && s.ink >= 0.02 && (!keep || keep.has(s.num) || anchorNums.has(s.num)))
       .sort((a, b) => scorePage(b) - scorePage(a))
       .slice(0, 24);
 
@@ -293,27 +347,38 @@ async function pdfRows(file, onProgress) {
     }
 
     const rows = [];
-    for (const slot of slots) rows.push(...slot.rows);
+    for (const slot of slots) {
+      if (keep && !keep.has(slot.num)) continue;
+      rows.push(...slot.rows);
+    }
     const sparseCount = slots.filter((s) => s.sparse).length;
     const scanned = ocrUsed > 0 && sparseCount / Math.max(slots.length, 1) >= 0.35;
-    return { rows: stitchPeriodRows(rows), scanned };
+    return {
+      rows: stitchPeriodRows(rows),
+      scanned,
+      pageFilter: keep ? keep.size : null,
+      anchors: anchors.length
+    };
   } finally {
     try { await doc.destroy(); } catch (err) { /* ignore */ }
   }
 }
 
-const NUM_RE = /^(?:\(?-?\s*(?:₹|rs\.?|inr|usd|eur|gbp)?\s*-?[\d,]+(?:\.\d+)?\s*\)?%?|[-–—]|nil|n\.?a\.?)$/i;
+const NUM_RE = /^(?:\(?-?\s*(?:₹|rs\.?|inr|usd|eur|gbp)?\s*-?[\d,]+(?:\.\d+)?\s*-?\)?%?|[-–—]|nil|n\.?a\.?)$/i;
 
 function parseNumber(text) {
   if (!text) return null;
   let s = String(text).trim().replace(/^(?:₹|rs\.?|inr|usd|eur|gbp)\s*/gi, "").trim();
   if (/^[-–—]$/i.test(s) || /^nil$/i.test(s) || /^n\.?a\.?$/i.test(s)) return 0;
-  const negative = /^\(.*\)$/.test(s) || /^[-–—]/.test(s);
-  s = s.replace(/[()]/g, "").replace(/^[-–—]/, "").replace(/[,\s]/g, "").replace(/%$/, "");
+  // Early transformers: (1,234.50) and 1,234.50- → negative
+  const parenNeg = /^\(.*\)$/.test(s);
+  const leadNeg = /^[-–—]/.test(s);
+  const trailNeg = /-$/.test(s) && !/^\(.*\)$/.test(s);
+  s = s.replace(/[()]/g, "").replace(/^[-–—]/, "").replace(/-$/, "").replace(/[,\s]/g, "").replace(/%$/, "");
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
   const v = parseFloat(s);
   if (!isFinite(v)) return null;
-  return negative ? -v : v;
+  return parenNeg || leadNeg || trailNeg ? -v : v;
 }
 
 function numbersIn(row) {
@@ -685,6 +750,134 @@ const FIELDS = [
   { key: "capex", group: "cashflow", allowZero: true, patterns: [/purchase of (property|plant|fixed assets|tangible)/, /purchases of property and equipment/, /capital expenditure/, /^capex\b/, /additions to (property|fixed assets)/, /payments? for (property|fixed assets)/] }
 ];
 
+/** Canonical targets → known Ind-AS / US GAAP / Reg-33 variants for fuzzy recovery. */
+const TAXONOMY = {
+  revenue: [
+    "revenue from operations", "total income from operations", "total turnover", "gross turnover",
+    "net sales", "net revenue", "sales and services", "total net sales", "operating revenue", "turnover"
+  ],
+  totalIncome: ["total income", "total revenue"],
+  otherIncome: ["other income", "other revenues", "other operating income"],
+  cogs: [
+    "cost of goods sold", "cost of sales", "cost of revenue", "cost of revenues", "cost of products sold",
+    "cost of services", "cost of materials consumed", "purchases of stock in trade", "raw material consumed"
+  ],
+  grossProfit: ["gross profit", "gross margin"],
+  operatingProfit: [
+    "operating profit", "operating income", "income from operations", "income loss from operations",
+    "ebit", "profit before interest and tax", "pbit"
+  ],
+  interest: ["finance costs", "finance cost", "interest expense", "interest and finance charges", "finance charges"],
+  pbt: ["profit before tax", "profit loss before tax", "income before tax", "earnings before tax", "pbt"],
+  tax: ["tax expense", "income tax expense", "provision for tax", "provision for income taxes", "current tax"],
+  netProfit: [
+    "net profit", "profit after tax", "profit for the year", "profit for the period",
+    "net profit loss for the period after tax", "net income", "net income loss", "net earnings", "pat"
+  ],
+  cash: ["cash and cash equivalents", "cash and bank balances", "cash on hand", "cash"],
+  receivables: ["trade receivables", "accounts receivable", "sundry debtors", "receivables", "debtors"],
+  inventory: ["inventories", "inventory", "stock in trade", "closing stock"],
+  currentAssets: ["total current assets", "current assets"],
+  totalAssets: ["total assets"],
+  currentLiabilities: ["total current liabilities", "current liabilities"],
+  totalDebt: ["total borrowings", "total debt", "long term debt", "long term borrowings", "borrowings"],
+  equity: [
+    "total equity", "total stockholders equity", "total shareholders equity", "shareholders equity",
+    "stockholders equity", "net worth", "equity and other reserves"
+  ],
+  operating: [
+    "net cash from operating activities", "cash from operating activities", "net cash provided by operating activities",
+    "cash generated from operations"
+  ],
+  investing: ["net cash from investing activities", "cash used in investing activities", "net cash used in investing activities"],
+  financing: ["net cash from financing activities", "cash from financing activities", "net cash used in financing activities"],
+  capex: ["purchase of property plant and equipment", "purchases of property and equipment", "capital expenditure", "capex"]
+};
+
+function normalizeMatchLabel(label) {
+  return String(label || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\b(?:note|notes|no|nos)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  const prev = new Array(n + 1);
+  const cur = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    cur[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= n; j++) prev[j] = cur[j];
+  }
+  return prev[n];
+}
+
+function fuzzyRatio(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const longer = Math.max(a.length, b.length);
+  return 1 - levenshtein(a, b) / longer;
+}
+
+function scoreLabelForField(label, field) {
+  const raw = String(label || "").toLowerCase().trim();
+  const norm = normalizeMatchLabel(label);
+  if (!norm || norm.length < 3 || norm.length > 120) return 0;
+  for (const p of field.patterns) {
+    if (p.test(raw) || p.test(norm)) return 1;
+  }
+  const variants = TAXONOMY[field.key] || [];
+  let best = 0;
+  for (const v of variants) {
+    if (norm === v) return 0.99;
+    if (norm.includes(v) && v.length >= 6) best = Math.max(best, 0.94);
+    if (v.includes(norm) && norm.length >= 10) best = Math.max(best, 0.9);
+    best = Math.max(best, fuzzyRatio(norm, v));
+  }
+  return best;
+}
+
+function resolveField(label, minScore = 0.85) {
+  let best = null;
+  for (const field of FIELDS) {
+    const score = scoreLabelForField(label, field);
+    if (score >= minScore && (!best || score > best.score)) best = { field, score };
+  }
+  return best;
+}
+
+function annotateSubItems(rows, labels) {
+  const indents = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (!labels[i] || !rows[i].cells.length) continue;
+    if (numbersIn(rows[i]).length >= 2) indents.push(rows[i].cells[0].x);
+  }
+  indents.sort((a, b) => a - b);
+  const base = indents.length ? indents[Math.floor(indents.length * 0.3)] : 0;
+  for (let i = 0; i < rows.length; i++) {
+    const cell = rows[i].cells[0];
+    const x = cell ? cell.x : 0;
+    const nums = numbersIn(rows[i]).length;
+    const label = labels[i] || "";
+    if (
+      x > base + 22 &&
+      (nums < 2 || /^(?:of which|comprising|including|less\s*:|add\s*:|consisting)/i.test(label))
+    ) {
+      rows[i].subItem = true;
+    }
+  }
+}
+
 function labelOf(row) {
   const stop = row.cells.findIndex((c) => NUM_RE.test(c.text));
   const cells = stop === -1 ? row.cells : row.cells.slice(0, stop);
@@ -748,13 +941,14 @@ function isNoteNumber(v) {
 
 function looksLikeOwnField(label) {
   if (!label || label.length < 4) return false;
-  return FIELDS.some((f) => f.patterns.some((p) => p.test(label)));
+  return !!resolveField(label, 0.85);
 }
 
 function valuesOnOrBelow(rows, labels, i, header, count, end) {
   const own = valuesFor(rows[i], header, count);
   if (own) return own;
   if (i + 1 >= end || numbersIn(rows[i]).length) return null;
+  if (rows[i + 1].subItem) return null;
   if (looksLikeOwnField(labels[i + 1])) return null;
   return valuesFor(rows[i + 1], header, count);
 }
@@ -771,7 +965,7 @@ function valuesFor(row, header, count) {
   return aligned || sequential;
 }
 
-function extractSequentialBand(rows, labels, header, stop) {
+function extractSequentialBand(rows, labels, header, stop, fuzzyMin = 0.85) {
   const count = header.centers.length;
   const start = header.index + 1;
   const end = Math.min(rows.length, stop || start + 90, start + 90);
@@ -779,23 +973,24 @@ function extractSequentialBand(rows, labels, header, stop) {
   const source = {};
   for (const field of FIELDS) {
     let zeroHit = null;
-    for (const pattern of field.patterns) {
-      for (let i = start; i < end; i++) {
-        const label = labels[i];
-        if (!label || label.length > 140 || !pattern.test(label)) continue;
-        let values = sequentialValues(rows[i], count);
-        if (!values && i + 1 < end && !looksLikeOwnField(labels[i + 1])) values = sequentialValues(rows[i + 1], count);
-        if (!values) continue;
-        const packed = header.reversed ? [...values].reverse() : values;
-        if (packed.some((v) => v !== 0)) {
-          found[field.key] = packed;
-          source[field.key] = header;
-          zeroHit = null;
-          break;
-        }
-        if (field.allowZero && !zeroHit) zeroHit = packed;
+    for (let i = start; i < end; i++) {
+      if (rows[i].subItem) continue;
+      const label = labels[i];
+      if (!label || label.length > 140) continue;
+      if (scoreLabelForField(label, field) < fuzzyMin) continue;
+      let values = sequentialValues(rows[i], count);
+      if (!values && i + 1 < end && !rows[i + 1].subItem && !looksLikeOwnField(labels[i + 1])) {
+        values = sequentialValues(rows[i + 1], count);
       }
-      if (found[field.key]) break;
+      if (!values) continue;
+      const packed = header.reversed ? [...values].reverse() : values;
+      if (packed.some((v) => v !== 0)) {
+        found[field.key] = packed;
+        source[field.key] = header;
+        zeroHit = null;
+        break;
+      }
+      if (field.allowZero && !zeroHit) zeroHit = packed;
     }
     if (!found[field.key] && zeroHit) {
       found[field.key] = zeroHit;
@@ -805,29 +1000,29 @@ function extractSequentialBand(rows, labels, header, stop) {
   return { found, source };
 }
 
-function matchField(rows, labels, field, bands, count) {
+function matchField(rows, labels, field, bands, count, fuzzyMin = 0.85) {
   let zeroHit = null;
-  for (const pattern of field.patterns) {
-    for (const band of bands) {
-      for (let i = band.start; i < band.end; i++) {
-        const label = labels[i];
-        if (!label || label.length > 140 || !pattern.test(label)) continue;
-        const values = valuesOnOrBelow(rows, labels, i, band.header, count, band.end);
-        if (!values) continue;
-        const packed = { values: band.header.reversed ? [...values].reverse() : values, header: band.header };
-        if (packed.values.some((v) => v !== 0)) return packed;
-        if (field.allowZero && !zeroHit) zeroHit = packed;
-      }
+  for (const band of bands) {
+    for (let i = band.start; i < band.end; i++) {
+      if (rows[i].subItem) continue;
+      const label = labels[i];
+      if (!label || label.length > 140) continue;
+      if (scoreLabelForField(label, field) < fuzzyMin) continue;
+      const values = valuesOnOrBelow(rows, labels, i, band.header, count, band.end);
+      if (!values) continue;
+      const packed = { values: band.header.reversed ? [...values].reverse() : values, header: band.header };
+      if (packed.values.some((v) => v !== 0)) return packed;
+      if (field.allowZero && !zeroHit) zeroHit = packed;
     }
   }
   return zeroHit;
 }
 
-function extractFields(rows, labels, bands, count) {
+function extractFields(rows, labels, bands, count, fuzzyMin = 0.85) {
   const found = {};
   const source = {};
   for (const field of FIELDS) {
-    const hit = matchField(rows, labels, field, bands, count);
+    const hit = matchField(rows, labels, field, bands, count, fuzzyMin);
     if (hit) {
       found[field.key] = hit.values;
       source[field.key] = hit.header;
@@ -964,12 +1159,14 @@ function pickRevenue(found) {
   return null;
 }
 
-function parsePdfRows(rows, fileName) {
+function parsePdfRows(rows, fileName, options = {}) {
+  const fuzzyMin = options.fuzzyMin == null ? 0.85 : options.fuzzyMin;
   const headers = headerCandidates(rows);
   if (!headers.length) {
     throw new Error("No reporting periods were found in it. FinLens needs a statement table with year columns such as FY23, 2023-24 or 31 March 2026 — the CSV template always works.");
   }
   const labels = rows.map(labelOf);
+  annotateSubItems(rows, labels);
   const headerIndices = headers.map((h) => h.index).sort((a, b) => a - b);
 
   const scored = [];
@@ -978,8 +1175,8 @@ function parsePdfRows(rows, fileName) {
     if (columns < 2 || columns > 8) continue;
     const end = bandEndFor(header, headerIndices, rows);
     const bands = [{ header, start: header.index + 1, end }];
-    const { found: local, source } = extractFields(rows, labels, bands, columns);
-    const seq = extractSequentialBand(rows, labels, header, end);
+    const { found: local, source } = extractFields(rows, labels, bands, columns, fuzzyMin);
+    const seq = extractSequentialBand(rows, labels, header, end, fuzzyMin);
     mergeFound(local, source, seq.found, seq.source);
     scored.push({ header, found: local, source, boost: statementBoost(rows, header), columns });
   }
@@ -1109,9 +1306,10 @@ function parsePdfRows(rows, fileName) {
   else if (/regulation\s*33|financial results for the quarter|bse limited|national stock exchange/.test(blob)) filing = "BSE/NSE results";
   else if (/statement of profit and loss|standalone balance sheet|consolidated balance sheet/.test(blob)) filing = "Indian annual report";
   const kindNote = primary.kinds && primary.kinds[0] === "quarter" ? " · comparable quarter columns" : "";
+  const fuzzyNote = fuzzyMin < 0.85 ? " · fuzzy label recovery" : "";
   const note = estimated.length
-    ? `Extracted from ${filing}${kindNote} · ${extracted} lines read, ${estimated.length} estimated`
-    : `Extracted from ${filing}${kindNote} · ${extracted} lines read`;
+    ? `Extracted from ${filing}${kindNote}${fuzzyNote} · ${extracted} lines read, ${estimated.length} estimated`
+    : `Extracted from ${filing}${kindNote}${fuzzyNote} · ${extracted} lines read`;
 
   return {
     name: guessName(rows, fileName.replace(/\.pdf$/i, "")),
@@ -1122,14 +1320,29 @@ function parsePdfRows(rows, fileName) {
     periods: primary.labels.map(displayPeriod),
     source: note,
     estimatedFields: estimated,
+    parseMeta: { extracted, estimated: estimated.length, fuzzyMin },
     income: { revenue: rev, cogs, operatingProfit, netProfit, interest },
     balance: { cash, receivables, inventory, currentAssets, totalAssets, currentLiabilities, totalDebt, equity },
     cashflow: { operating, investing, financing, capex }
   };
 }
 
+function balanceIdentityWeak(company) {
+  const i = company.periods.length - 1;
+  const assets = company.balance.totalAssets[i];
+  const equity = company.balance.equity[i];
+  const currentLiab = company.balance.currentLiabilities[i];
+  const debt = company.balance.totalDebt[i];
+  if (!assets || !isFinite(assets) || Math.abs(assets) < 1) return false;
+  if (company.estimatedFields.includes("totalAssets") || company.estimatedFields.includes("equity")) return false;
+  const rhs = (equity || 0) + (currentLiab || 0) + (debt || 0);
+  if (!rhs) return false;
+  return Math.abs(assets - rhs) / Math.abs(assets) > 0.55;
+}
+
 async function parsePdfFile(file, onProgress) {
-  const { rows, scanned } = await pdfRows(file, onProgress);
+  // Tier 1: fast text (+ anchor page filter). Tier 2: OCR inside pdfRows for sparse pages.
+  const { rows, scanned, pageFilter, anchors } = await pdfRows(file, onProgress);
   if (typeof window !== "undefined") {
     window.__finlensRows = rows;
     window.__finlensScanned = scanned;
@@ -1137,18 +1350,41 @@ async function parsePdfFile(file, onProgress) {
   if (!rows.length) {
     throw new Error("There is no readable text in it, even after reading the pages as pictures. Try a clearer scan, or use the CSV template.");
   }
+
   let company;
   try {
-    company = parsePdfRows(rows, file.name);
+    company = parsePdfRows(rows, file.name, { fuzzyMin: 0.85 });
   } catch (err) {
-    if (scanned) {
-      throw new Error("The pictures were read, but no statement table with year columns could be picked out. A clearer scan or the CSV template will be more reliable.");
+    // Tier 3-lite: looser fuzzy taxonomy (no external LLM in the browser build)
+    try {
+      company = parsePdfRows(rows, file.name, { fuzzyMin: 0.78 });
+    } catch (err2) {
+      if (scanned) {
+        throw new Error("The pictures were read, but no statement table with year columns could be picked out. A clearer scan or the CSV template will be more reliable.");
+      }
+      throw err;
     }
-    throw err;
   }
+
+  const extracted = (company.parseMeta && company.parseMeta.extracted) || 0;
+  const estimated = (company.estimatedFields || []).length;
+  const denom = extracted + estimated;
+  if (denom > 0 && estimated / denom > 0.3) {
+    try {
+      const retry = parsePdfRows(rows, file.name, { fuzzyMin: 0.78 });
+      const retryEst = (retry.estimatedFields || []).length;
+      if (retryEst < estimated) company = retry;
+    } catch (err) { /* keep first */ }
+  }
+
+  if (balanceIdentityWeak(company)) {
+    company.source += " · balance check weak — prefer CSV if figures look off";
+  }
+  if (pageFilter) company.source += ` · focused ${pageFilter} statement pages`;
+
   if (scanned) {
     company.source = String(company.source || "").replace(
-      "Extracted from PDF",
+      /Extracted from [^.·]+/,
       "Extracted from a scanned PDF · OCR can misread figures"
     );
   }

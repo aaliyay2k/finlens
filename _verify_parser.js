@@ -31,7 +31,7 @@ const ctx = {
   Infinity
 };
 vm.createContext(ctx);
-vm.runInContext(code + "\nglobalThis.__p = { parsePdfRows, classifyPeriodColumn, selectComparableColumns, detectUnits, displayPeriod };", ctx);
+vm.runInContext(code + "\nglobalThis.__p = { parsePdfRows, classifyPeriodColumn, selectComparableColumns, detectUnits, displayPeriod, parseNumber, scoreLabelForField, resolveField, fuzzyRatio };", ctx);
 const api = ctx.__p;
 
 function row(text, cells) {
@@ -204,6 +204,18 @@ function assert(cond, msg) {
   assert(Math.abs(company.balance.totalAssets[2] - 18000) < 0.01, `10K assets ${company.balance.totalAssets}`);
   assert(/SEC 10-K/i.test(company.source), `10K source ${company.source}`);
   console.log("SEC 10-K OK", company.periods, company.name, company.source);
+}
+
+// --- Fuzzy taxonomy: near-miss labels ---
+{
+  const score = api.scoreLabelForField("total turnover from operations", { key: "revenue", patterns: [/revenue from operations/], allowZero: true });
+  assert(score >= 0.85, `fuzzy revenue score ${score}`);
+  const hit = api.resolveField("net earnings attributable to owners");
+  // may map to netProfit via fuzzy on "net earnings"
+  assert(api.fuzzyRatio("net income", "net incom") >= 0.85, "levenshtein sanity");
+  assert(api.parseNumber("(1,234.50)") === -1234.5, "paren negative");
+  assert(api.parseNumber("1,234.50-") === -1234.5, "trailing negative");
+  console.log("Fuzzy/normalize OK", score);
 }
 
 console.log("All parser fixtures passed.");
